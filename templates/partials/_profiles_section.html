@@ -5,6 +5,7 @@
       heading    : Überschrift der Sektion
       profiles   : Liste der angereicherten Profile
       empty_text : Text, falls keine Profile vorhanden
+      row_template : optional, Zeilen-Template (Standard: WAF-Profilzeile)
 #}
 <div class="section" id="section-{{ section_id }}">
     <div class="section-header" onclick="toggleSection('{{ section_id }}')">
@@ -15,7 +16,7 @@
         <div class="section-body">
             {% if profiles %}
                 {% for profile in profiles %}
-                    {% include "partials/_profile_row.html" %}
+                    {% include row_template|default("partials/_profile_row.html") %}
                 {% endfor %}
             {% else %}
                 <p class="empty-msg">{{ empty_text }}</p>

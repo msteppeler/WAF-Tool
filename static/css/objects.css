@@ -312,3 +312,16 @@
     background: var(--warning-bg);
     color: #8A5A16;
 }
+
+/* "Entfernen" (unbind) an VServer-Policies */
+.vp-unbind {
+    margin-left: auto;
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--danger, #c0392b);
+    cursor: pointer;
+    font-size: 12px;
+    padding: 2px 10px;
+}
+.vp-unbind:hover { background: var(--danger, #c0392b); color: #fff; }

@@ -32,6 +32,11 @@ def get_connection():
 
 
 def init_db():
+    # Das Verzeichnis der DB-Datei (z.B. /app/data bei WAF_MONITOR_DB_PATH) wird bei Bedarf angelegt -
+    # SQLite erzeugt nur die Datei, nicht den Ordner; so muss kein leerer Ordner mitgeliefert werden.
+    db_dir = os.path.dirname(DB_PATH)
+    if db_dir:
+        os.makedirs(db_dir, exist_ok=True)
     with get_connection() as conn:
         conn.execute("""
             CREATE TABLE IF NOT EXISTS signature_categories (

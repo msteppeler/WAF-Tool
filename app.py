@@ -4,6 +4,7 @@ NetScaler WAF Monitor – Flask-Anwendung.
 Enthält nur App-Setup und Routen. Die NITRO-Kommunikation liegt in
 nitro.py, die Aufbereitung der Profildaten in profile_parser.py.
 """
+import json
 import os
 import re
 import time
@@ -11,7 +12,9 @@ import warnings
 from flask import Flask, render_template, request, session, redirect, url_for, flash, jsonify, g
 
 from nitro import (
-    nitro_login,
+    nitro_login_detail,
+    nitro_logout,
+    NSIP_RE,
     get_ns_version,
     get_waf_policies,
     get_waf_profiles,
@@ -23,7 +26,13 @@ from nitro import (
     add_appfw_starturl_binding,
     add_appfw_sqlinjection_binding,
     add_appfw_xmlsqlinjection_binding,
-    add_appfw_jsonsqlurl_binding,
+    add_vserver_appfwpolicy_binding,
+    unbind_vserver_policy,
+    reset_write_counter,
+    pending_writes,
+    save_ns_config,
+    get_appfw_cef_logging,
+    set_appfw_cef_logging,
     add_appfw_denyurl_binding,
     add_appfw_cmdinjection_binding,
     set_cookie_consistency_transform,
@@ -47,17 +56,29 @@ from objects_parser import structure_vserver, _backend_summary
 import signature_db
 from translations import detect_locale, translate
 from nvd_client import search_cves_by_keyword
+from firmware_match import select_for_firmware, firmware_note_text
 from signature_file_parser import (
     fetch_and_parse_signature_file, build_filtered_signature_xml, fetch_signature_mapping, NATIVE_RULE_ACTIONS,
 )
 from snort_rule_parser import (
     fetch_and_parse_snort_rule_files, parse_rule_line, summarize_untranslatable, DEFAULT_SNORT_RULES_URLS,
 )
+from security import load_secret_key, env_flag, ServerSideSessionInterface
+from bot_routes import bot_bp
+from nav_counts import get_nav_counts, invalidate_nav_counts
 from log_parser import parse_appfw_log, BUFFER_OVERFLOW_FIELD_LABELS, SQL_TOKEN_TYPES, CMD_TOKEN_TYPES
 
 app = Flask(__name__)
 signature_db.init_db()
-app.secret_key = os.environ.get('SECRET_KEY', 'fallback-dev-key-123456')
+# Schluessel: SECRET_KEY aus der Umgebung, sonst ein zufaelliger, neben der DB abgelegter (security.py).
+app.secret_key = load_secret_key(signature_db.DB_PATH)
+# Sitzung serverseitig (der NITRO-Token steht nicht im Cookie); Cookie: HttpOnly, SameSite=Lax,
+# optional Secure (SESSION_COOKIE_SECURE=true, sobald die UI ueber HTTPS ausgeliefert wird).
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = env_flag('SESSION_COOKIE_SECURE', False)
+app.session_interface = ServerSideSessionInterface(
+    lifetime_seconds=max(5, int(os.environ.get('SESSION_LIFETIME_MINUTES', '480') or 480)) * 60)
+app.register_blueprint(bot_bp)
 
 
 def _snort_db_status(meta):
@@ -142,8 +163,54 @@ def _inject_translation_helper():
     """Stellt t('schlüssel') und die aktuelle Sprache alle Templates zur
     Verfügung, ohne sie in jeder render_template()-Aufruf einzeln
     mitgeben zu müssen."""
+    nav = None
+    if 'auth_token' in session:
+        try:
+            nav = get_nav_counts(session.get('nsip'), session.get('auth_token'), DEFAULT_PROFILE_NAMES)
+        except Exception as exc:   # Zaehler sind nur Zierde - nie die Seite deswegen scheitern lassen
+            print(f"FEHLER beim Ermitteln der Menue-Zaehler: {exc}")
     return {'t': lambda key, **kwargs: translate(g.locale, key, **kwargs), 'locale': g.locale,
-            'ns_version': session.get('ns_version')}
+            'ns_version': session.get('ns_version'), 'nav': nav}
+
+
+@app.before_request
+def _reset_write_counter():
+    reset_write_counter()
+
+
+@app.after_request
+def _save_ns_config_after_changes(response):
+    """
+    Hat dieser Request Konfiguration am NetScaler geaendert (nitro zaehlt erfolgreiche POST/PUT/DELETE),
+    wird die laufende Konfiguration einmal gespeichert ("save ns config") - sonst gehen die Aenderungen
+    beim naechsten Neustart verloren. Abschaltbar mit NETSCALER_AUTO_SAVE=false.
+    Scheitert das Speichern, bleibt die eigentliche Aktion gueltig; JSON-Antworten bekommen dann
+    "config_saved": false und einen Warnhinweis in "message" (die UI zeigt ihn an).
+    """
+    if not pending_writes() or 'auth_token' not in session or not env_flag('NETSCALER_AUTO_SAVE', True):
+        return response
+    ok, error = save_ns_config(session.get('nsip'), session.get('auth_token'))
+    reset_write_counter()
+    if response.is_json:
+        data = response.get_json(silent=True)
+        if isinstance(data, dict):
+            data['config_saved'] = ok
+            if not ok:
+                warning = (f'Achtung: Die Änderung ist aktiv, wurde aber NICHT gespeichert (save ns config fehlgeschlagen: {error}). '
+                           'Bis zum Speichern geht sie bei einem Neustart verloren.')
+                data['message'] = f"{data['message']} {warning}" if data.get('message') else warning
+            response.set_data(json.dumps(data))
+    if not ok:
+        print(f'WARNUNG: save ns config nach {request.method} {request.path} fehlgeschlagen: {error}', flush=True)
+    return response
+
+
+@app.after_request
+def _invalidate_nav_counts_on_write(response):
+    # Schreibende Aktion (Profil/Policy angelegt, ...): Menue-Zaehler neu laden lassen.
+    if request.method == 'POST' and 'auth_token' in session:
+        invalidate_nav_counts(session.get('nsip'), session.get('auth_token'))
+    return response
 
 # Profile, die NetScaler standardmäßig mitbringt (alles andere gilt als "custom")
 DEFAULT_PROFILE_NAMES = [
@@ -248,9 +315,13 @@ def login():
         password = request.form.get('password', '')
         if not nsip or not username or not password:
             error = "Bitte alle Felder ausfüllen."
+        elif not NSIP_RE.match(nsip):
+            error = "Ungültige Adresse. Erlaubt: IP oder Hostname, optional mit http://, https:// und :Port."
         else:
-            token = nitro_login(nsip, username, password)
+            token, hint = nitro_login_detail(nsip, username, password)
             if token:
+                session.clear()
+                session.rotate_id()          # neue Sitzungs-ID nach dem Login (Session Fixation)
                 session['auth_token'] = token
                 session['nsip'] = nsip
                 session['username'] = username
@@ -262,7 +333,7 @@ def login():
                 flash('Erfolgreich angemeldet!', 'success')
                 return redirect(url_for('dashboard'))
             else:
-                error = "Anmeldung fehlgeschlagen. Bitte IP, Benutzername und Passwort prüfen."
+                error = hint or "Anmeldung fehlgeschlagen. Bitte IP, Benutzername und Passwort prüfen."
     return render_template('login.html', error=error)
 
 
@@ -341,6 +412,38 @@ def _build_vserver_objects(nsip, token, profiles):
 
 
 OBJECT_NAME_RE = re.compile(r'^[A-Za-z0-9_.:@=#\- ]{1,255}$')
+
+
+@app.route('/objects/unbind-policy', methods=['POST'])
+def objects_unbind_policy():
+    """
+    "Entfernen"-Button an einer WAF-Policy eines VServers: loest die Bindung Policy <-> VServer
+    (unbind). Die Policy selbst und das Profil bleiben bestehen.
+    """
+    if 'auth_token' not in session:
+        return jsonify({'success': False, 'message': 'Sitzung abgelaufen. Bitte erneut anmelden.'}), 401
+    payload = request.get_json(silent=True) or {}
+    vserver_name = (payload.get('vserver_name') or '').strip()
+    vserver_type = (payload.get('vserver_type') or '').strip().lower()
+    policy_name = (payload.get('policy_name') or '').strip()
+    if vserver_type not in ('lb', 'cs'):
+        return jsonify({'success': False, 'message': 'Ungültiger VServer-Typ.'}), 400
+    if not vserver_name or not OBJECT_NAME_RE.match(vserver_name) or not policy_name or not OBJECT_NAME_RE.match(policy_name):
+        return jsonify({'success': False, 'message': 'VServer- und Policy-Name sind erforderlich.'}), 400
+
+    nsip = session.get('nsip')
+    token = session.get('auth_token')
+    bound = [b for b in get_vserver_appfwpolicy_bindings(nsip, token, vserver_type, vserver_name)
+             if isinstance(b, dict) and b.get('policyname') == policy_name]
+    if not bound:
+        return jsonify({'success': False, 'message': (
+            f'Policy "{policy_name}" ist nicht (mehr) an VServer "{vserver_name}" gebunden - '
+            'bitte die Seite neu laden.')}), 400
+    priority = bound[0].get('priority')
+    ok, error = unbind_vserver_policy(nsip, token, 'appfw', vserver_type, vserver_name, policy_name, priority)
+    message = (f'Policy "{policy_name}" von VServer "{vserver_name}" entfernt.' if ok
+               else f'Fehler beim Entfernen von Policy "{policy_name}" von VServer "{vserver_name}": {error}')
+    return jsonify({'success': ok, 'message': message})
 
 
 @app.route('/objects/bind-profile', methods=['POST'])
@@ -560,6 +663,23 @@ def delete_signature_category(category_id):
     return jsonify({'success': True, 'message': f'Kategorie "{category["name"]}" gelöscht.'})
 
 
+def _pick_waf_signature_entry(entries):
+    """
+    Passende WAF-Signaturdatei fuer die Firmware des verbundenen NetScalers (13.1 / 14.1 / 15.1 ...),
+    nicht einfach die global neueste. Die Version steht seit der Anmeldung in der Sitzung; fehlt sie,
+    wird sie nachgeladen. Gibt (entry, info) zurueck, siehe firmware_match.select_for_firmware.
+    """
+    ns_version = session.get('ns_version')
+    if not ns_version and session.get('auth_token'):
+        try:
+            ns_version = get_ns_version(session.get('nsip'), session.get('auth_token'))
+        except Exception:
+            ns_version = None
+        if ns_version:
+            session['ns_version'] = ns_version
+    return select_for_firmware(entries, ns_version)
+
+
 DEFAULT_SIGNATURE_FILE_URL = 'https://s3.amazonaws.com/NSAppFwSignatures/sigs/sig-r14.1b0v183s8.xml'
 
 
@@ -567,8 +687,8 @@ DEFAULT_SIGNATURE_FILE_URL = 'https://s3.amazonaws.com/NSAppFwSignatures/sigs/si
 def available_signature_releases():
     """
     Liefert die Liste der laut Citrix-Mapping-Datei aktuell verfügbaren
-    Signatur-Releases (neueste zuerst) - Grundlage für die Auswahl in der
-    Oberfläche. Kein NetScaler-Zugriff nötig.
+    Signatur-Releases (neueste zuerst) plus "recommended": den neuesten Eintrag, der zur Firmware
+    des verbundenen NetScalers passt (siehe firmware_match). Die Firmware-Version stammt aus der Sitzung.
     """
     if 'auth_token' not in session:
         return jsonify({'success': False, 'message': 'Sitzung abgelaufen. Bitte erneut anmelden.'}), 401
@@ -576,7 +696,10 @@ def available_signature_releases():
     entries, mapping_date, error = fetch_signature_mapping()
     if error:
         return jsonify({'success': False, 'message': f'Fehler beim Laden der Mapping-Datei: {error}'})
-    return jsonify({'success': True, 'entries': entries, 'mapping_date': mapping_date})
+    recommended, fw_info = _pick_waf_signature_entry(entries)
+    return jsonify({'success': True, 'entries': entries, 'mapping_date': mapping_date,
+                    'recommended': recommended, 'ns_release': fw_info['ns_release'],
+                    'firmware_note': firmware_note_text(fw_info)})
 
 
 @app.route('/objects/signature-rules/refresh', methods=['POST'])
@@ -598,7 +721,9 @@ def refresh_signature_rules():
          eigenen NetScaler passende Schema-Version zu laden.
       3. Ohne Angabe: automatisch der laut Mapping-Datei AKTUELLSTE Eintrag
          (höchste Versionsnummer, bei Gleichstand höchste Schema-Version) -
-         "immer das aktuellste File" ohne manuell gepflegte URL. Die
+         "immer das aktuellste File" ohne manuell gepflegte URL - und zwar das aktuellste
+         FUER DIE FIRMWARE des verbundenen NetScalers (13.1, 14.1, 15.1 ...), nicht einfach die
+         global neueste Datei (siehe firmware_match). Die
          Mapping-Datei selbst wird bei jedem Klick neu abgerufen, neue
          Citrix-Releases erscheinen also automatisch, ohne dass am Code
          etwas geändert werden müsste.
@@ -608,6 +733,8 @@ def refresh_signature_rules():
 
     payload = request.get_json(silent=True) or {}
     explicit_url = (payload.get('url') or '').strip()
+    firmware_note = ''
+    used_release = ''
     release = (payload.get('release') or '').strip()
     build = (payload.get('build') or '').strip()
     schema_version = (payload.get('schema_version') or '').strip()
@@ -628,8 +755,12 @@ def refresh_signature_rules():
                     f'Release {release} (Build {build}, Schema {schema_version}) nicht in der '
                     'Mapping-Datei gefunden - evtl. inzwischen entfernt, bitte Auswahl aktualisieren.')}), 400
             url = match['file_url']
+            used_release = match['release']
         else:
-            url = entries[0]['file_url']  # neueste Version, siehe Sortierung in fetch_signature_mapping()
+            chosen, fw_info = _pick_waf_signature_entry(entries)   # neueste Version FUER DIESE FIRMWARE
+            url = chosen['file_url']
+            used_release = chosen['release']
+            firmware_note = firmware_note_text(fw_info)
 
     rules, meta, raw_bytes, error = fetch_and_parse_signature_file(url)
     if error:
@@ -637,7 +768,8 @@ def refresh_signature_rules():
 
     signature_db.replace_signature_rules(rules, url, meta['schema_version'], meta['version'])
     signature_db.save_source_file(raw_bytes)
-    message = f'Regel-Datenbank aktualisiert: {_count(len(rules), "Citrix-Regel", "Citrix-Regeln")} (Version {meta["version"]})'
+    message = f'Regel-Datenbank aktualisiert: {_count(len(rules), "Citrix-Regel", "Citrix-Regeln")} (Version {meta["version"]}'
+    message += f', Release {used_release})' if used_release else ')'
 
     # Zusätzlich die Snort-Regeldatenbank (ET Open) aktualisieren - selber Klick, kein eigener
     # Button. Schlägt NUR dieser Teil fehl, bleibt der Citrix-Teil erfolgreich (und wird nicht als
@@ -665,6 +797,8 @@ def refresh_signature_rules():
                      f'{summarize_untranslatable(snort_rules) or "-"}'
                      + (f'; nicht geladen: {"; ".join(r["name"] + ": " + r["error"] for r in failed_files)}' if failed_files else ''))
     message += '.'
+    if firmware_note:
+        message += f' {firmware_note}'
 
     # Neue/geänderte Regelwerke -> die regelbasierten CVEs ALLER bestehenden Kategorien neu
     # abgleichen (neue Regeln kommen dazu, entfernte verschwinden).
@@ -1106,7 +1240,33 @@ def analysis():
         poll_intervals=[{'seconds': p['seconds'], 'label': translate(g.locale, p['label_key'])}
                        for p in POLL_INTERVALS],
         log_filename=NS_LOG_FILENAME,
+        initial_source=request.args.get('source') if request.args.get('source') in ('waf', 'bot', 'all') else '',
     )
+
+
+@app.route('/waf/cef-status')
+def waf_cef_status():
+    """Ist CEF-Logging aktiv? Ohne CEF schreibt die WAF im nativen Format, das die Logging-Seite nicht
+    anzeigt. Antwort: {"status": "on"|"off"|"unknown"} - bei "unknown" (Feld nicht lesbar) zeigt die UI nichts."""
+    if 'auth_token' not in session:
+        return jsonify({'status': 'unknown', 'message': 'Sitzung abgelaufen.'}), 401
+    value = get_appfw_cef_logging(session.get('nsip'), session.get('auth_token'))
+    return jsonify({'status': {'ON': 'on', 'OFF': 'off'}.get(value, 'unknown')})
+
+
+@app.route('/waf/cef-enable', methods=['POST'])
+def waf_cef_enable():
+    """Schaltet CEF-Logging global ein (set appfw settings -CEFLogging ON) - nach Bestaetigung im Dialog."""
+    if 'auth_token' not in session:
+        return jsonify({'success': False, 'message': 'Sitzung abgelaufen. Bitte erneut anmelden.'}), 401
+    nsip, token = session.get('nsip'), session.get('auth_token')
+    ok, error = set_appfw_cef_logging(nsip, token, True)
+    if not ok:
+        return jsonify({'success': False, 'message': f'CEF-Logging konnte nicht aktiviert werden: {error}'})
+    # Gegenprobe: nur melden, was der NetScaler tatsaechlich meldet
+    if get_appfw_cef_logging(nsip, token) == 'OFF':
+        return jsonify({'success': False, 'message': 'Der NetScaler hat die Änderung angenommen, meldet CEF-Logging aber weiterhin als aus.'})
+    return jsonify({'success': True, 'message': 'CEF-Logging ist aktiviert. Neue WAF-Ereignisse erscheinen jetzt im Log.'})
 
 
 @app.route('/analysis/data')
@@ -1246,7 +1406,7 @@ def starturl_relax():
 
     nsip = session.get('nsip')
     token = session.get('auth_token')
-    success = add_appfw_starturl_binding(
+    success, error = add_appfw_starturl_binding(
         nsip, token, profile_name, pattern,
         comment='Über WAF Monitor Analysis hinzugefügt'
     )
@@ -1254,7 +1414,7 @@ def starturl_relax():
     if success:
         message = f'Start-URL-Regel für Profil "{profile_name}" hinzugefügt: {pattern}'
     else:
-        message = f'Fehler beim Hinzufügen der Start-URL-Regel in Profil "{profile_name}".'
+        message = f'Fehler beim Hinzufügen der Start-URL-Regel in Profil "{profile_name}": {error}'
 
     return jsonify({'success': success, 'message': message})
 
@@ -1582,7 +1742,7 @@ def cookie_consistency_transform():
 
     nsip = session.get('nsip')
     token = session.get('auth_token')
-    success, tokens, had_block = set_cookie_consistency_transform(
+    success, tokens, had_block, error = set_cookie_consistency_transform(
         nsip, token, profile_name, cookie_encryption, cookie_proxying, add_cookie_flags)
 
     if success:
@@ -1591,7 +1751,7 @@ def cookie_consistency_transform():
         message = (f'Cookie Consistency in Profil "{profile_name}" {action_note} '
                   f'(Encrypt: {cookie_encryption}, Proxy: {cookie_proxying}, Flags: {add_cookie_flags}; {remaining}).')
     else:
-        message = f'Fehler beim Ändern von Profil "{profile_name}" (nicht lesbar oder Schreibfehler).'
+        message = f'Fehler beim Ändern von Profil "{profile_name}": {error}'
     return jsonify({'success': success, 'message': message})
 
 
@@ -1788,9 +1948,11 @@ def deny_url_add():
 
 @app.route('/logout')
 def logout():
-    session.pop('auth_token', None)
-    session.pop('nsip', None)
-    session.pop('username', None)
+    # Erst die NITRO-Session auf dem NetScaler beenden (best effort), dann die lokale Sitzung verwerfen.
+    if session.get('auth_token') and session.get('nsip'):
+        nitro_logout(session['nsip'], session['auth_token'])
+    session.clear()
+    session.rotate_id()
     flash('Sie wurden abgemeldet.', 'info')
     return redirect(url_for('login'))
 
@@ -1806,4 +1968,7 @@ def internal_server_error(e):
 
 
 if __name__ == '__main__':
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    # Entwicklungsstart. Standard: nur lokal erreichbar, ohne Debug-Modus (der interaktive Debugger
+    # erlaubt Codeausfuehrung im Browser). Opt-in: HOST=0.0.0.0, FLASK_DEBUG=1 - nur in einem privaten Netz.
+    app.run(debug=env_flag('FLASK_DEBUG', False), host=os.environ.get('HOST', '127.0.0.1'),
+            port=int(os.environ.get('PORT', '5000')))

@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}{{ t('bot.dashboard_title_tag') }} – {{ nsip }}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/bot.css') }}">
+{% endblock %}
+
+{% block content %}
+{% include "partials/_sidebar.html" %}
+
+<main class="main" id="top">
+    <h1 class="page-title">{{ t('bot.dashboard_title') }}</h1>
+
+    {% include "partials/_flashes.html" %}
+
+    <div class="kpi-row">
+        <a href="#section-bot-policies" class="kpi">
+            <div class="kpi-value">{{ policy_count }}</div>
+            <div class="kpi-label">{{ t('bot.kpi_policies') }}</div>
+        </a>
+        <a href="#section-bot-default-profiles" class="kpi">
+            <div class="kpi-value">{{ default_profile_count }}</div>
+            <div class="kpi-label">{{ t('dashboard.kpi_default_profiles') }}</div>
+        </a>
+        <a href="#section-bot-custom-profiles" class="kpi">
+            <div class="kpi-value">{{ custom_profile_count }}</div>
+            <div class="kpi-label">{{ t('dashboard.kpi_custom_profiles') }}</div>
+        </a>
+    </div>
+
+    <div class="section" id="section-bot-policies">
+        <div class="section-header" onclick="toggleSection('bot-policies')">
+            <h2>{{ t('bot.section_policies') }}</h2>
+            <span class="section-toggle" id="toggle-bot-policies">▾</span>
+        </div>
+        <div class="section-content open" id="content-bot-policies">
+            <div class="section-body">
+                {% if policies %}
+                    {% for policy in policies %}
+                        {% include "partials/_policy_row.html" %}
+                    {% endfor %}
+                {% else %}
+                    <p class="empty-msg">{{ t('bot.no_policies') }}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    {% with section_id = 'bot-default-profiles',
+            heading = t('dashboard.section_default_profiles'),
+            profiles = default_profiles,
+            empty_text = t('dashboard.no_default_profiles'),
+            row_template = 'partials/_bot_profile_row.html' %}
+        {% include "partials/_profiles_section.html" %}
+    {% endwith %}
+
+    {% with section_id = 'bot-custom-profiles',
+            heading = t('dashboard.section_custom_profiles'),
+            profiles = custom_profiles,
+            empty_text = t('dashboard.no_custom_profiles'),
+            row_template = 'partials/_bot_profile_row.html' %}
+        {% include "partials/_profiles_section.html" %}
+    {% endwith %}
+
+    <div class="footer">{{ t('footer.nitro_api') }} · {{ nsip }}</div>
+</main>
+{% endblock %}
+
+{% block scripts %}<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script><script src="{{ url_for('static', filename='js/profile_checks.js') }}"></script><script src="{{ url_for('static', filename='js/bot_dashboard.js') }}"></script>{% endblock %}

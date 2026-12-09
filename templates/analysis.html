@@ -12,6 +12,7 @@
     <h1 class="page-title">{{ t('sidebar.logging') }}</h1>
 
     {% include "partials/_flashes.html" %}
+    {% include "partials/_cef_banner.html" %}
 
     <div class="analysis-toolbar">
         <div class="analysis-toolbar-left">
@@ -31,6 +32,14 @@
                     <option value="all">All</option>
                     <option value="blocked">Blocked</option>
                     <option value="not_blocked">Not Blocked</option>
+                </select>
+            </div>
+            <div class="filter-select-wrap">
+                <label for="filter-source">{{ t('logging.source_label') }}</label>
+                <select id="filter-source" data-initial="{{ initial_source }}">
+                    <option value="all">All</option>
+                    <option value="waf">WAF</option>
+                    <option value="bot">BOT</option>
                 </select>
             </div>
             <div class="poll-select-wrap">
@@ -69,6 +78,7 @@
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 <script src="{{ url_for('static', filename='js/analysis.js') }}"></script>
+<script src="{{ url_for('static', filename='js/cef_banner.js') }}"></script>
 <script src="{{ url_for('static', filename='js/relaxation_actions.js') }}"></script>
 <script src="{{ url_for('static', filename='js/buffer_overflow_actions.js') }}"></script>
 <script src="{{ url_for('static', filename='js/starturl_actions.js') }}"></script>

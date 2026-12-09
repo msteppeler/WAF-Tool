@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ t('bot.config_title_tag') }}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/analysis.css') }}"><!-- Dialog-Stil (sql-dialog-*) -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/objects.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/bot.css') }}">
+{% endblock %}
+
+{% block content %}
+{% include "partials/_sidebar.html" %}
+
+<main class="main" id="top">
+    <h1 class="page-title">{{ t('bot.config_title') }}</h1>
+    <p class="objects-intro">{{ t('bot.config_intro') }}</p>
+
+    {% include "partials/_flashes.html" %}
+
+    <div class="section" id="section-bot-config-signatures">
+        <div class="section-header" onclick="toggleSection('bot-config-signatures')">
+            <h2>{{ t('configuration.section_signatures') }}</h2>
+            <span class="section-toggle" id="toggle-bot-config-signatures">▾</span>
+        </div>
+        <div class="section-content open" id="content-bot-config-signatures">
+            <div class="section-body">
+                <p class="objects-intro" style="margin-top:0;">{{ t('bot.signatures_intro') }}</p>
+                <div class="rules-db-bar" id="bot-sig-bar">
+                    <span class="rules-db-status" id="bot-sig-status">{{ t('bot.sig_checking') }}</span>
+                    <span class="rules-db-freshness" id="bot-sig-freshness"></span>
+                    <button type="button" class="toolbar-btn" onclick="openBotSignatureUpdateDialog()">{{ t('bot.sig_update_button') }}</button>
+                </div>
+                <div class="profile-card-grid" id="bot-signature-card-grid">
+                    {% for sig in signatures %}
+                        <div class="profile-card signature-card{% if sig.is_default %} signature-card-default{% endif %}"
+                             {% if not sig.is_default %}draggable="true"{% endif %}
+                             data-signature-name="{{ sig.name }}" data-default="{{ 1 if sig.is_default else 0 }}">
+                            <span class="profile-card-name">{{ sig.name }}{% if sig.is_default %} <span class="bot-badge">{{ t('bot.signature_default') }}</span>{% endif %}</span>
+                            {% if sig.comment %}<span class="profile-card-comment">{{ sig.comment }}</span>{% endif %}
+                            {% if sig.version is not none and not sig.is_default %}<span class="profile-card-comment">{{ t('bot.sig_version', version=sig.version) }}</span>{% endif %}
+                            <span class="profile-card-comment bot-sig-state"></span>
+                            {% if sig.is_default %}
+                                <button type="button" class="category-details-link" onclick="event.stopPropagation(); openBotCloneSignatureDialog(this.closest('.signature-card'))">{{ t('bot.sig_clone') }}</button>
+                            {% else %}
+                                <button type="button" class="category-details-link bot-sig-delete" onclick="event.stopPropagation(); deleteBotSignature(this.closest('.signature-card'))">{{ t('bot.sig_delete') }}</button>
+                            {% endif %}
+                        </div>
+                    {% else %}
+                        <p class="empty-msg">{{ t('bot.no_signatures') }}</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="section" id="section-bot-config-profiles">
+        <div class="section-header" onclick="toggleSection('bot-config-profiles')">
+            <h2>{{ t('dashboard.section_custom_profiles') }}</h2>
+            <span class="section-toggle" id="toggle-bot-config-profiles">▾</span>
+        </div>
+        <div class="section-content open" id="content-bot-config-profiles">
+            <div class="section-body">
+                <div class="profile-card-grid">
+                    {% for profile in profiles %}
+                        <div class="profile-card" draggable="true" data-profile-name="{{ profile.name }}">
+                            <span class="profile-card-name">{{ profile.name }}</span>
+                            {% if profile.comment %}<span class="profile-card-comment">{{ profile.comment }}</span>{% endif %}
+                            {% if profile.signature %}<span class="profile-card-comment">{{ t('bot.profile_signature_label', name=profile.signature) }}</span>{% endif %}
+                        </div>
+                    {% endfor %}
+                    <button type="button" class="profile-card profile-card-add" onclick="openBotCreateProfileDialog()">
+                        <span class="profile-card-add-icon">+</span>
+                        <span class="profile-card-add-label">Add</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="section" id="section-bot-config-vservers">
+        <div class="section-header" onclick="toggleSection('bot-config-vservers')">
+            <h2>{{ t('configuration.section_vservers') }}</h2>
+            <span class="section-toggle" id="toggle-bot-config-vservers">▾</span>
+        </div>
+        <div class="section-content open" id="content-bot-config-vservers">
+            <div class="section-body">
+                {% if vservers %}
+                    {% for vserver in vservers %}
+                        {% include "partials/_bot_vserver_row.html" %}
+                    {% endfor %}
+                {% else %}
+                    <p class="empty-msg">{{ t('configuration.no_vservers') }}</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">{{ t('footer.nitro_api') }} · {{ nsip }}</div>
+</main>
+<script type="application/json" id="bot-vserver-data">{{ vservers|map(attribute='name')|list|tojson }}</script>
+<script type="application/json" id="bot-vserver-types">{{ vservers|map(attribute='type')|list|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/bot_config.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vserver_unbind.js') }}"></script>
+{% endblock %}

@@ -3,6 +3,7 @@
 {% block styles %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/analysis.css') }}"><!-- Dialog-Stil (sql-dialog-*) fuer den CEF-Dialog -->
 {% endblock %}
 
 {% block content %}
@@ -12,6 +13,7 @@
     <h1 class="page-title">{{ t('dashboard.title') }}</h1>
 
     {% include "partials/_flashes.html" %}
+    {% include "partials/_cef_banner.html" %}
     {% include "partials/_kpi_row.html" %}
 
     <!-- Policies -->
@@ -51,4 +53,4 @@
 </main>
 {% endblock %}
 
-{% block scripts %}<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script><script src="{{ url_for('static', filename='js/profile_checks.js') }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script><script src="{{ url_for('static', filename='js/profile_checks.js') }}"></script><script src="{{ url_for('static', filename='js/cef_banner.js') }}"></script>{% endblock %}

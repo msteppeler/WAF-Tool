@@ -5,26 +5,44 @@
             <path d="M13 19.5L18 24.5L27 14.5" stroke="#2E8EDB" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
         <div>
-            <div class="brand-name">WAF Monitor</div>
+            <div class="brand-name">WAF &amp; BOT Monitor</div>
             <div class="brand-sub">{{ t('sidebar.tagline') }}</div>
         </div>
     </div>
 
-    <div class="nav-label">{{ t('sidebar.navigation') }}</div>
+    <div class="nav-label">WAF</div>
     <ul class="nav-list">
         <li class="nav-group">
             <a href="{{ url_for('dashboard') }}#top" class="nav-main {% if active_page == 'dashboard' %}active{% endif %}">{{ t('sidebar.dashboard') }}</a>
             <ul class="nav-sublist">
-                <li><a href="{{ url_for('dashboard') }}#section-policies"><span>{{ t('sidebar.policies') }}</span>{% if policy_count is defined %}<span class="count">{{ policy_count }}</span>{% endif %}</a></li>
-                <li><a href="{{ url_for('dashboard') }}#section-default-profiles"><span>{{ t('sidebar.default_profiles') }}</span>{% if default_profile_count is defined %}<span class="count">{{ default_profile_count }}</span>{% endif %}</a></li>
-                <li><a href="{{ url_for('dashboard') }}#section-custom-profiles"><span>{{ t('sidebar.custom_profiles') }}</span>{% if custom_profile_count is defined %}<span class="count">{{ custom_profile_count }}</span>{% endif %}</a></li>
+                <li><a href="{{ url_for('dashboard') }}#section-policies"><span>{{ t('sidebar.policies') }}</span>{% if nav %}<span class="count">{{ nav.waf.policies }}</span>{% endif %}</a></li>
+                <li><a href="{{ url_for('dashboard') }}#section-default-profiles"><span>{{ t('sidebar.default_profiles') }}</span>{% if nav %}<span class="count">{{ nav.waf.default }}</span>{% endif %}</a></li>
+                <li><a href="{{ url_for('dashboard') }}#section-custom-profiles"><span>{{ t('sidebar.custom_profiles') }}</span>{% if nav %}<span class="count">{{ nav.waf.custom }}</span>{% endif %}</a></li>
             </ul>
         </li>
         <li class="nav-group">
-            <a href="{{ url_for('analysis') }}" class="nav-main {% if active_page == 'analysis' %}active{% endif %}">{{ t('sidebar.logging') }}</a>
+            <a href="{{ url_for('objects') }}" class="nav-main {% if active_page == 'objects' %}active{% endif %}">{{ t('sidebar.configuration') }}</a>
+        </li>
+    </ul>
+
+    <div class="nav-label">BOT</div>
+    <ul class="nav-list">
+        <li class="nav-group">
+            <a href="{{ url_for('bot.dashboard') }}#top" class="nav-main {% if active_page == 'bot_dashboard' %}active{% endif %}">{{ t('sidebar.dashboard') }}</a>
+            <ul class="nav-sublist">
+                <li><a href="{{ url_for('bot.dashboard') }}#section-bot-policies"><span>{{ t('sidebar.policies') }}</span>{% if nav %}<span class="count">{{ nav.bot.policies }}</span>{% endif %}</a></li>
+                <li><a href="{{ url_for('bot.dashboard') }}#section-bot-default-profiles"><span>{{ t('sidebar.default_profiles') }}</span>{% if nav %}<span class="count">{{ nav.bot.default }}</span>{% endif %}</a></li>
+                <li><a href="{{ url_for('bot.dashboard') }}#section-bot-custom-profiles"><span>{{ t('sidebar.custom_profiles') }}</span>{% if nav %}<span class="count">{{ nav.bot.custom }}</span>{% endif %}</a></li>
+            </ul>
         </li>
         <li class="nav-group">
-            <a href="{{ url_for('objects') }}" class="nav-main {% if active_page == 'objects' %}active{% endif %}">{{ t('sidebar.configuration') }}</a>
+            <a href="{{ url_for('bot.objects') }}" class="nav-main {% if active_page == 'bot_objects' %}active{% endif %}">{{ t('sidebar.configuration') }}</a>
+        </li>
+    </ul>
+
+    <ul class="nav-list">
+        <li class="nav-group">
+            <a href="{{ url_for('analysis') }}" class="nav-main {% if active_page == 'analysis' %}active{% endif %}">{{ t('sidebar.logging') }}</a>
         </li>
     </ul>
 

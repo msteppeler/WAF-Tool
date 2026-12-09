@@ -204,7 +204,10 @@ function saveCheckDetails(button) {
     messageEl.className = 'check-action-message';
     messageEl.textContent = 'Wird gespeichert…';
 
-    fetch('/profile/' + encodeURIComponent(profile) + '/check/' + encodeURIComponent(checkKey) + '/details', {
+    // BOT-Dashboard liefert eine eigene Route per data-details-url (siehe _bot_profile_row.html)
+    var detailsUrl = details.dataset.detailsUrl
+        || ('/profile/' + encodeURIComponent(profile) + '/check/' + encodeURIComponent(checkKey) + '/details');
+    fetch(detailsUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fields: fields })

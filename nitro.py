@@ -5,24 +5,147 @@ Kapselt Login, Requests und alle lesenden/schreibenden Zugriffe auf
 appfwpolicy / appfwprofile. Enthält keine Flask- oder UI-Logik.
 """
 import base64
+import os
 import re
+import threading
 from urllib.parse import quote
 import requests
 
-PROTOCOL = "http"
+# ---------------------------------------------------------------------------
+# Verbindung zum NetScaler (alle per Umgebungsvariable einstellbar)
+#   NETSCALER_PROTOCOL    "https" (Standard) oder "http" - gilt fuer eine IP ohne Schema.
+#                         Pro Anmeldung ueberschreibbar: "http://10.0.0.1" bzw. "https://10.0.0.1:8443".
+#   NETSCALER_VERIFY_TLS  "true" (Standard) prueft das Zertifikat des NetScalers; "false" schaltet die
+#                         Pruefung ab (Selbstsigniert-Zertifikat im Lab) - nicht fuer Produktion.
+#   NETSCALER_CA_BUNDLE   Pfad zu einer CA-Datei (PEM), gegen die geprueft wird (z.B. die eigene
+#                         Unternehmens-CA oder das selbstsignierte Zertifikat). Hat Vorrang vor VERIFY_TLS.
+# Die Werte werden bei JEDEM Request gelesen (ohne Neustart aenderbar), die Kosten sind vernachlaessigbar.
+# ---------------------------------------------------------------------------
+_FALSE_VALUES = {"0", "false", "no", "off", "nein"}
+_SCHEME_RE = re.compile(r"^(https?)://", re.IGNORECASE)
+# Erlaubt: [Schema://]Host[:Port] - Host = Name, IPv4 oder [IPv6]. Kein Pfad, keine Zugangsdaten (user@), kein Query.
+NSIP_RE = re.compile(r"^(https?://)?(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9]([A-Za-z0-9.\-]*[A-Za-z0-9])?)(:\d{1,5})?$", re.IGNORECASE)
 
-def nitro_login(nsip, username, password):
-    url = f"{PROTOCOL}://{nsip}/nitro/v1/config/login"
+
+def default_protocol():
+    value = os.environ.get("NETSCALER_PROTOCOL", "https").strip().lower()
+    return value if value in ("http", "https") else "https"
+
+
+def _base_url(nsip):
+    """Basis-URL zum NetScaler: "<schema>://<host[:port]>". Hat die Eingabe kein Schema, gilt NETSCALER_PROTOCOL."""
+    nsip = (nsip or "").strip().rstrip("/")
+    if _SCHEME_RE.match(nsip):
+        scheme, rest = nsip.split("://", 1)
+        return f"{scheme.lower()}://{rest}"
+    return f"{default_protocol()}://{nsip}"
+
+
+def _verify():
+    """Wert fuer requests' verify=: Pfad zur CA-Datei, True oder False."""
+    bundle = os.environ.get("NETSCALER_CA_BUNDLE", "").strip()
+    if bundle:
+        return bundle
+    if os.environ.get("NETSCALER_VERIFY_TLS", "true").strip().lower() in _FALSE_VALUES:
+        try:
+            import urllib3
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+        except Exception:
+            pass
+        return False
+    return True
+
+
+def describe_login_error(exc):
+    """Nutzerlesbarer Hinweis zu einem Verbindungs-/TLS-Fehler beim Login (ohne Zugangsdaten)."""
+    if isinstance(exc, requests.exceptions.SSLError):
+        return ("TLS-Zertifikat des NetScalers konnte nicht geprüft werden. Entweder die CA per "
+                "NETSCALER_CA_BUNDLE hinterlegen oder (nur im Lab) NETSCALER_VERIFY_TLS=false setzen.")
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        return ("Keine Verbindung zum NetScaler. Erreichbarkeit und Protokoll prüfen - "
+                "ohne Angabe wird HTTPS verwendet, für HTTP \"http://<IP>\" eingeben.")
+    if isinstance(exc, requests.exceptions.Timeout):
+        return "Zeitüberschreitung bei der Verbindung zum NetScaler."
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Schreibzugriffe zaehlen -> "save ns config"
+# Jede erfolgreiche Konfigurationsaenderung (POST/PUT/DELETE, ausser Login/Logout und Datei-Uploads)
+# erhoeht einen Zaehler pro Thread/Request. Die Flask-App speichert am Ende des Requests EINMAL die
+# Konfiguration (save_ns_config), wenn der Zaehler > 0 ist - nicht nach jedem einzelnen Aufruf.
+# ---------------------------------------------------------------------------
+_write_state = threading.local()
+
+
+def reset_write_counter():
+    _write_state.count = 0
+
+
+def pending_writes():
+    return getattr(_write_state, "count", 0)
+
+
+def _send(method, url, **kwargs):
+    """requests.<method>(url, **kwargs); zaehlt erfolgreiche Konfigurationsaenderungen."""
+    response = getattr(requests, method)(url, **kwargs)
+    if method in ("post", "put", "delete") and response.ok and "/config/systemfile" not in url:
+        _write_state.count = pending_writes() + 1
+    return response
+
+
+def save_ns_config(nsip, token):
+    """
+    Speichert die laufende Konfiguration (CLI: save ns config; NITRO: POST nsconfig?action=save).
+    Gibt (True, None) oder (False, Fehlertext) zurueck. Zaehlt nicht als Schreibzugriff.
+    """
+    url = f"{_base_url(nsip)}/nitro/v1/config/nsconfig?action=save"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = requests.post(url, headers=headers, cookies=cookies, json={"nsconfig": {}},
+                                 verify=_verify(), timeout=30)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (save ns config): {type(e).__name__}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (save ns config): {error}")
+    return False, error
+
+
+def nitro_login_detail(nsip, username, password):
+    """Meldet am NetScaler an. Gibt (token, hinweis) zurueck: token None bei Misserfolg, hinweis = lesbare
+    Ursache bei Verbindungs-/TLS-Fehlern (sonst None, z.B. bei falschen Zugangsdaten)."""
+    url = f"{_base_url(nsip)}/nitro/v1/config/login"
     payload = {"login": {"username": username, "password": password}}
     try:
-        response = requests.post(url, json=payload, verify=False, timeout=10)
+        response = requests.post(url, json=payload, verify=_verify(), timeout=10)
         response.raise_for_status()
         data = response.json()
-        token = data.get("sessionid") or data.get("nitro_auth_token")
-        return token
+        return (data.get("sessionid") or data.get("nitro_auth_token")), None
     except Exception as e:
-        print(f"Login-Fehler: {e}")
-        return None
+        print(f"Login-Fehler: {type(e).__name__}")   # bewusst ohne Details (URL/Antwort) im Log
+        return None, describe_login_error(e)
+
+
+def nitro_login(nsip, username, password):
+    """Wie nitro_login_detail(), liefert aber nur den Token (oder None)."""
+    return nitro_login_detail(nsip, username, password)[0]
+
+
+def nitro_logout(nsip, token):
+    """Beendet die NITRO-Session auf dem NetScaler (POST logout). Best effort: Fehler werden nur geloggt."""
+    try:
+        response = requests.post(f"{_base_url(nsip)}/nitro/v1/config/logout",
+                                 headers={"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token},
+                                 cookies={"NITRO_AUTH_TOKEN": token}, json={"logout": {}},
+                                 verify=_verify(), timeout=5)
+        return response.ok
+    except Exception as e:
+        print(f"Logout-Fehler: {type(e).__name__}")
+        return False
 
 def get_ns_version(nsip, token):
     """
@@ -55,18 +178,18 @@ def get_ns_version(nsip, token):
 
 
 def nitro_request(nsip, token, endpoint, method='GET', data=None):
-    url = f"{PROTOCOL}://{nsip}{endpoint}"
+    url = f"{_base_url(nsip)}{endpoint}"
     headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
     cookies = {"NITRO_AUTH_TOKEN": token}
     try:
         if method.upper() == 'GET':
-            response = requests.get(url, headers=headers, cookies=cookies, verify=False, timeout=10)
+            response = requests.get(url, headers=headers, cookies=cookies, verify=_verify(), timeout=10)
         elif method.upper() == 'POST':
-            response = requests.post(url, headers=headers, cookies=cookies, json=data, verify=False, timeout=10)
+            response = _send('post', url, headers=headers, cookies=cookies, json=data, verify=_verify(), timeout=10)
         elif method.upper() == 'PUT':
-            response = requests.put(url, headers=headers, cookies=cookies, json=data, verify=False, timeout=10)
+            response = _send('put', url, headers=headers, cookies=cookies, json=data, verify=_verify(), timeout=10)
         elif method.upper() == 'DELETE':
-            response = requests.delete(url, headers=headers, cookies=cookies, verify=False, timeout=10)
+            response = _send('delete', url, headers=headers, cookies=cookies, verify=_verify(), timeout=10)
         else:
             raise ValueError(f"Unsupported method: {method}")
         response.raise_for_status()
@@ -111,13 +234,34 @@ def get_waf_profiles(nsip, token):
 
 def get_appfw_profile(nsip, token, profile_name):
     """Liest ein einzelnes appfwprofile-Objekt (Read-Modify-Write vor einem Update)."""
-    result = nitro_request(nsip, token, f"/nitro/v1/config/appfwprofile/{profile_name}")
+    result = nitro_request(nsip, token, f"/nitro/v1/config/appfwprofile/{quote(profile_name, safe='')}")
     if not result:
         return None
     profiles = result.get("appfwprofile", [])
     if not profiles:
         return None
     return profiles[0] if isinstance(profiles, list) else profiles
+
+def _put_object(nsip, token, object_type, name, updates):
+    """
+    Gemeinsamer PUT fuer benannte NITRO-Objekte (appfwprofile, botprofile).
+    Gibt (True, None) oder (False, Fehlertext) zurueck.
+    """
+    url = f"{_base_url(nsip)}/nitro/v1/config/{object_type}/{quote(name, safe='')}"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    data = {object_type: {"name": name, **updates}}
+    try:
+        response = _send('put', url, headers=headers, cookies=cookies, json=data, verify=_verify(), timeout=15)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (PUT {object_type} {name}): {e}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (PUT {object_type} {name}): {error}")
+    return False, error
+
 
 def update_appfw_profile(nsip, token, profile_name, updates):
     """
@@ -133,20 +277,7 @@ def update_appfw_profile(nsip, token, profile_name, updates):
     werden kann, statt nur einer generischen "Details ggf. im NetScaler-Log"-
     Meldung, die dem Nutzer (und bei der Fehlersuche: uns) nichts verrät.
     """
-    url = f"{PROTOCOL}://{nsip}/nitro/v1/config/appfwprofile/{profile_name}"
-    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
-    cookies = {"NITRO_AUTH_TOKEN": token}
-    data = {"appfwprofile": {"name": profile_name, **updates}}
-    try:
-        response = requests.put(url, headers=headers, cookies=cookies, json=data, verify=False, timeout=15)
-    except Exception as e:
-        print(f"FEHLER bei NITRO-Request (PUT appfwprofile {profile_name}): {e}")
-        return False, f"Verbindungsfehler zum NetScaler: {e}"
-    if response.ok:
-        return True, None
-    error = _extract_nitro_error(response)
-    print(f"FEHLER bei NITRO-Request (PUT appfwprofile {profile_name}): {error}")
-    return False, error
+    return _put_object(nsip, token, "appfwprofile", profile_name, updates)
 
 def get_policy_vserver_bindings(nsip, token, policy_name):
     """
@@ -155,7 +286,7 @@ def get_policy_vserver_bindings(nsip, token, policy_name):
     Unterobjekte appfwpolicy_lbvserver_binding, appfwpolicy_csvserver_binding
     und appfwpolicy_appfwglobal_binding liefert.
     """
-    endpoint = f"/nitro/v1/config/appfwpolicy_binding/{policy_name}"
+    endpoint = f"/nitro/v1/config/appfwpolicy_binding/{quote(policy_name, safe='')}"
     result = nitro_request(nsip, token, endpoint)
     if not result:
         return []
@@ -225,6 +356,32 @@ def get_system_file(nsip, token, filelocation, filename):
         print(f"FEHLER beim Dekodieren von {filename}: {e}")
         return None
 
+def get_system_file_bytes(nsip, token, filelocation, filename):
+    """
+    Liest eine Datei ueber NITRO systemfile als Rohbytes (Base64-dekodiert).
+    Gibt (bytes, None) oder (None, Fehlertext) zurueck.
+    """
+    url = (f"{_base_url(nsip)}/nitro/v1/config/systemfile?args=filelocation:"
+           f"{quote(filelocation, safe='')},filename:{quote(filename, safe='')}")
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = requests.get(url, headers=headers, cookies=cookies, verify=_verify(), timeout=60)
+    except Exception as e:
+        return None, f"Verbindungsfehler zum NetScaler: {e}"
+    if not response.ok:
+        return None, _extract_nitro_error(response)
+    try:
+        files = response.json().get("systemfile", [])
+        file_obj = files[0] if isinstance(files, list) else files
+        content = base64.b64decode(file_obj.get("filecontent") or "")
+    except Exception as e:
+        return None, f"Antwort nicht lesbar: {e}"
+    if not content:
+        return None, "Die Datei ist leer oder wurde nicht geliefert."
+    return content, None
+
+
 def get_appfw_log_text(nsip, token, filelocation='/var/log', filename='ns.log'):
     """Liest die komplette Logdatei (siehe get_system_file) und gibt den
     Rohtext zurück, oder None bei Fehler."""
@@ -236,15 +393,12 @@ def add_appfw_starturl_binding(nsip, token, profile_name, starturl_pattern, comm
     (POST auf appfwprofile_starturl_binding). 'starturl_pattern' ist ein
     regulärer Ausdruck (PCRE) - im Unterschied zu Cookie/Field Consistency
     gibt es für Start URL kein separates isRegex-Flag, der Wert wird immer
-    als Regex interpretiert. Gibt True bei Erfolg zurück.
+    als Regex interpretiert. Gibt (True, None) bzw. (False, NITRO-Fehlertext) zurück.
     """
-    endpoint = "/nitro/v1/config/appfwprofile_starturl_binding"
     binding = {"name": profile_name, "starturl": starturl_pattern}
     if comment:
         binding["comment"] = comment
-    data = {"appfwprofile_starturl_binding": binding}
-    result = nitro_request(nsip, token, endpoint, method='POST', data=data)
-    return result is not None
+    return add_appfw_binding(nsip, token, "appfwprofile_starturl_binding", binding)
 
 def _extract_nitro_error(response):
     """Liest die Fehlermeldung aus einer NITRO-Fehlerantwort
@@ -270,13 +424,13 @@ def add_appfw_binding(nsip, token, binding_type, binding):
     Fehlertext stammt direkt von NetScaler (z.B. "Resource already exists"
     oder eine Regex-Fehlermeldung), damit die UI die Ursache anzeigen kann.
     """
-    url = f"{PROTOCOL}://{nsip}/nitro/v1/config/{binding_type}"
+    url = f"{_base_url(nsip)}/nitro/v1/config/{binding_type}"
     headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
     cookies = {"NITRO_AUTH_TOKEN": token}
     try:
-        response = requests.post(
+        response = _send('post',
             url, headers=headers, cookies=cookies,
-            json={binding_type: binding}, verify=False, timeout=10
+            json={binding_type: binding}, verify=_verify(), timeout=10
         )
     except Exception as e:
         print(f"FEHLER bei NITRO-Request ({binding_type}): {e}")
@@ -409,27 +563,28 @@ def set_cookie_consistency_transform(nsip, token, profile_name, cookie_encryptio
     Transform-Einstellungen. cookieTransforms muss laut NetScaler-Doku ON
     sein, sonst wirken die drei Einstellungen nicht ("no cookie
     transformations are performed regardless of any other settings").
-    Gibt (True, aktualisierte Action-Tokens, ob 'block' vorher gesetzt war)
-    oder (False, None, False) zurück; ist das Profil nicht lesbar, wird
-    nichts geschrieben.
+    Gibt (True, aktualisierte Action-Tokens, ob 'block' vorher gesetzt war, None)
+    oder (False, None/Tokens, False/had_block, Fehlertext) zurück; ist das Profil
+    nicht lesbar, wird nichts geschrieben. Der Erfolg ist das ok-Flag aus
+    update_appfw_profile() - NICHT dessen Tupel (ein Tupel ist immer "wahr").
     """
     profile = get_appfw_profile(nsip, token, profile_name)
     if profile is None:
-        return False, None, False
+        return False, None, False, f'Profil "{profile_name}" ist nicht lesbar.'
 
     from profile_parser import parse_action_tokens
     original_tokens = parse_action_tokens(profile.get('cookieconsistencyaction'))
     had_block = 'block' in original_tokens
     tokens = [t for t in original_tokens if t not in ('block', 'none')]
 
-    success = update_appfw_profile(nsip, token, profile_name, {
+    ok, error = update_appfw_profile(nsip, token, profile_name, {
         'cookieconsistencyaction': tokens,
         'cookietransforms': 'ON',
         'cookieencryption': cookie_encryption,
         'cookieproxying': cookie_proxying,
         'addcookieflags': add_cookie_flags,
     })
-    return success, tokens, had_block
+    return ok, tokens, had_block, error
 
 def add_appfw_csrftag_binding(nsip, token, profile_name, origin_url_regex, action_url_regex, comment=None):
     """
@@ -626,11 +781,11 @@ def delete_appfw_signature_object(nsip, token, signature_name):
     rohen NITRO-Fehlers).
     Gibt (True, None) bei Erfolg zurück, sonst (False, Fehlertext).
     """
-    url = f"{PROTOCOL}://{nsip}/nitro/v1/config/appfwsignatures/{quote(signature_name, safe='')}"
+    url = f"{_base_url(nsip)}/nitro/v1/config/appfwsignatures/{quote(signature_name, safe='')}"
     headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
     cookies = {"NITRO_AUTH_TOKEN": token}
     try:
-        response = requests.delete(url, headers=headers, cookies=cookies, verify=False, timeout=10)
+        response = _send('delete', url, headers=headers, cookies=cookies, verify=_verify(), timeout=10)
     except Exception as e:
         print(f"FEHLER bei NITRO-Request (delete appfwsignatures {signature_name}): {e}")
         return False, f"Verbindungsfehler zum NetScaler: {e}"
@@ -658,13 +813,13 @@ def upload_system_file(nsip, token, filelocation, filename, content_bytes):
         "filecontent": base64.b64encode(content_bytes).decode("ascii"),
         "fileencoding": "BASE64",
     }
-    url = f"{PROTOCOL}://{nsip}/nitro/v1/config/systemfile"
+    url = f"{_base_url(nsip)}/nitro/v1/config/systemfile"
     headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
     cookies = {"NITRO_AUTH_TOKEN": token}
     try:
-        response = requests.post(
+        response = _send('post',
             url, headers=headers, cookies=cookies,
-            json={"systemfile": body}, verify=False, timeout=60
+            json={"systemfile": body}, verify=_verify(), timeout=60
         )
     except Exception as e:
         print(f"FEHLER bei NITRO-Request (upload systemfile {filename}): {e}")
@@ -702,13 +857,13 @@ def import_appfw_signature_from_file(nsip, token, filelocation, filename, name):
     Gibt (True, None) bei Erfolg zurück, sonst (False, Fehlertext).
     """
     body = {"name": name, "src": f"local:{filename}"}
-    url = f"{PROTOCOL}://{nsip}/nitro/v1/config/appfwsignatures?action=import"
+    url = f"{_base_url(nsip)}/nitro/v1/config/appfwsignatures?action=import"
     headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
     cookies = {"NITRO_AUTH_TOKEN": token}
     try:
-        response = requests.post(
+        response = _send('post',
             url, headers=headers, cookies=cookies,
-            json={"appfwsignatures": body}, verify=False, timeout=60
+            json={"appfwsignatures": body}, verify=_verify(), timeout=60
         )
     except Exception as e:
         print(f"FEHLER bei NITRO-Request (import appfwsignatures {name} von Datei): {e}")
@@ -717,4 +872,337 @@ def import_appfw_signature_from_file(nsip, token, filelocation, filename, name):
         return True, None
     error = _extract_nitro_error(response)
     print(f"FEHLER bei NITRO-Request (import appfwsignatures {name} von Datei): {error}")
+    return False, error
+
+
+
+# ---------------------------------------------------------------------------
+# BOT Management (botpolicy / botprofile)
+# ---------------------------------------------------------------------------
+# Ohne Bot-Management-Lizenz liefert NetScaler bei diesen Endpunkten einen
+# Fehler; nitro_request() gibt dann None zurueck und die Getter eine leere
+# Liste - die Oberflaeche zeigt dann einfach "keine Eintraege".
+
+def get_bot_policies(nsip, token):
+    result = nitro_request(nsip, token, "/nitro/v1/config/botpolicy")
+    return _as_list(result.get("botpolicy")) if result else []
+
+
+def get_bot_profiles(nsip, token):
+    result = nitro_request(nsip, token, "/nitro/v1/config/botprofile")
+    return _as_list(result.get("botprofile")) if result else []
+
+
+def get_bot_signatures(nsip, token):
+    """
+    Liste der botsignature-Objekte (GET botsignature). Liefert NetScaler
+    strukturierte Objekte mit "name", werden diese direkt verwendet; kommt
+    stattdessen (wie bei appfwsignatures) ein einzelnes Objekt mit
+    CLI-Freitext im "response"-Feld, wird dieser Text per Regex ausgewertet.
+    Eingebaute Signatur-Objekte erkennt man am fuehrenden "*" im Namen
+    (z.B. "*Default BOT Signature") bzw. an "default" im Namen.
+    """
+    result = nitro_request(nsip, token, "/nitro/v1/config/botsignature")
+    if not result:
+        return []
+    objs = [o for o in _as_list(result.get("botsignature")) if isinstance(o, dict)]
+    entries = []
+    if objs and not any(o.get("name") for o in objs):
+        text = objs[0].get("response", "") or ""
+        for match in re.finditer(r'Name:\s*"([^"]*)"', text):
+            entries.append({"name": match.group(1)})
+    else:
+        entries = [o for o in objs if o.get("name")]
+    signatures = []
+    for obj in entries:
+        name = str(obj.get("name"))
+        signatures.append({
+            "name": name,
+            "comment": obj.get("comment", "") or "",
+            "src": obj.get("src", "") or "",
+            "version": _int_or_none(obj.get("version")),
+            "is_default": name.startswith("*") or "default" in name.lower(),
+        })
+    return signatures
+
+
+def _int_or_none(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _botsignature_action(nsip, token, action, body):
+    """POST botsignature?action=<action>. Gibt (True, None) oder (False, Fehlertext) zurueck."""
+    url = f"{_base_url(nsip)}/nitro/v1/config/botsignature?action={action}"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('post', url, headers=headers, cookies=cookies,
+                                 json={"botsignature": body}, verify=_verify(), timeout=60)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request ({action} botsignature): {e}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request ({action} botsignature): {error}")
+    return False, error
+
+
+def import_bot_signature(nsip, token, name, src, comment=None):
+    """CLI: import bot signature <src> <name> [-comment ...]; src ist eine URL (Doku-Beispiel)."""
+    body = {"name": name, "src": src}
+    if comment:
+        body["comment"] = comment
+    return _botsignature_action(nsip, token, "import", body)
+
+
+def get_bot_settings(nsip, token):
+    """GET botsettings -> dict (u.a. signatureurl, signatureautoupdate) oder None."""
+    result = nitro_request(nsip, token, "/nitro/v1/config/botsettings")
+    if not result:
+        return None
+    objs = _as_list(result.get("botsettings"))
+    return objs[0] if objs and isinstance(objs[0], dict) else None
+
+
+def set_bot_settings(nsip, token, fields):
+    """PUT botsettings (z.B. {"signatureurl": ...}). Gibt (True, None) oder (False, Fehlertext)."""
+    url = f"{_base_url(nsip)}/nitro/v1/config/botsettings"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('put', url, headers=headers, cookies=cookies,
+                                json={"botsettings": fields}, verify=_verify(), timeout=20)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (PUT botsettings): {e}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (PUT botsettings): {error}")
+    return False, error
+
+
+def get_appfw_cef_logging(nsip, token):
+    """
+    Liest die globale AppFW-Einstellung CEF-Logging (CLI: show appfw settings | grep CEFLogging).
+    Gibt "ON", "OFF" oder None zurueck (None = nicht lesbar oder Feld nicht in der Antwort - dann
+    keine Aussage, damit kein falscher Alarm entsteht). Das NITRO-Feld heisst laut Referenz "cef";
+    "ceflogging" wird zusaetzlich akzeptiert.
+    """
+    result = nitro_request(nsip, token, "/nitro/v1/config/appfwsettings")
+    if not result:
+        return None
+    objs = _as_list(result.get("appfwsettings"))
+    settings = objs[0] if objs and isinstance(objs[0], dict) else {}
+    for key, value in settings.items():
+        if key.lower() in ("cef", "ceflogging"):
+            value = str(value).strip().upper()
+            return value if value in ("ON", "OFF") else None
+    return None
+
+
+def set_appfw_cef_logging(nsip, token, enabled=True):
+    """
+    Schaltet CEF-Logging global ein/aus (CLI: set appfw settings -CEFLogging ON|OFF).
+    PUT appfwsettings {"cef": "ON"}; lehnt der NetScaler den Feldnamen ab, wird "ceflogging" probiert.
+    Gibt (True, None) oder (False, NITRO-Fehlertext) zurueck.
+    """
+    value = "ON" if enabled else "OFF"
+    first_error = None
+    for field in ("cef", "ceflogging"):
+        url = f"{_base_url(nsip)}/nitro/v1/config/appfwsettings"
+        headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+        cookies = {"NITRO_AUTH_TOKEN": token}
+        try:
+            response = _send('put', url, headers=headers, cookies=cookies,
+                                    json={"appfwsettings": {field: value}}, verify=_verify(), timeout=15)
+        except Exception as e:
+            print(f"FEHLER bei NITRO-Request (PUT appfwsettings): {type(e).__name__}")
+            return False, f"Verbindungsfehler zum NetScaler: {e}"
+        if response.ok:
+            return True, None
+        error = _extract_nitro_error(response)
+        print(f"FEHLER bei NITRO-Request (PUT appfwsettings {field}): {error}")
+        first_error = first_error or error
+        if "invalid" not in (error or "").lower() and "unknown" not in (error or "").lower():
+            break   # nur bei "Feldname unbekannt" lohnt der zweite Versuch
+    return False, first_error
+
+
+def delete_bot_signature(nsip, token, name):
+    """DELETE botsignature/<name> (CLI: rm bot signature <name>). Gibt (True, None) oder (False, Fehlertext)."""
+    url = f"{_base_url(nsip)}/nitro/v1/config/botsignature/{quote(name, safe='')}"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('delete', url, headers=headers, cookies=cookies, verify=_verify(), timeout=20)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (DELETE botsignature {name}): {e}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (DELETE botsignature {name}): {error}")
+    return False, error
+
+
+def update_bot_signature(nsip, token, name):
+    """CLI: update bot signature <name> - holt die neueste Version ueber die Auto-Update-URL des NetScalers."""
+    return _botsignature_action(nsip, token, "update", {"name": name})
+
+
+def get_bot_profile(nsip, token, profile_name):
+    result = nitro_request(nsip, token, f"/nitro/v1/config/botprofile/{quote(profile_name, safe='')}")
+    items = _as_list(result.get("botprofile")) if result else []
+    return items[0] if items and isinstance(items[0], dict) else None
+
+
+def update_bot_profile(nsip, token, profile_name, updates):
+    """PUT botprofile - Gibt (True, None) oder (False, Fehlertext) zurueck."""
+    return _put_object(nsip, token, "botprofile", profile_name, updates)
+
+
+def get_bot_policy_vserver_bindings(nsip, token, policy_name):
+    """
+    An welche vServer (LB/CS) eine Bot-Policy gebunden ist - analog zu
+    get_policy_vserver_bindings() fuer AppFW (botpolicy_binding).
+    """
+    result = nitro_request(nsip, token, f"/nitro/v1/config/botpolicy_binding/{quote(policy_name, safe='')}")
+    entries = _as_list(result.get("botpolicy_binding")) if result else []
+    if not entries or not isinstance(entries[0], dict):
+        return []
+    entry = entries[0]
+    keywords = {"REQ", "RESP", "VSERVER", "POLICYLABEL", "GLOBAL", "OVERRIDE", "DEFAULT",
+                "OTHERTCP", "REQUEST", "RESPONSE"}
+    vservers = []
+    for key in ("botpolicy_lbvserver_binding", "botpolicy_csvserver_binding"):
+        for b in _as_list(entry.get(key)):
+            if not isinstance(b, dict):
+                continue
+            boundto = b.get("boundto") or b.get("name") or ""
+            tokens = [t for t in boundto.split() if t.upper() not in keywords]
+            name = tokens[-1] if tokens else None
+            if name and name not in vservers:
+                vservers.append(name)
+    if entry.get("botpolicy_botglobal_binding"):
+        vservers.append("Global gebunden")
+    return vservers
+
+
+def get_vserver_botpolicy_bindings(nsip, token, vserver_type, vserver_name):
+    """Bot-Policies, die an einen LB-/CS-VServer gebunden sind (mit Prioritaet)."""
+    binding = "lbvserver_botpolicy_binding" if vserver_type == "lb" else "csvserver_botpolicy_binding"
+    result = nitro_request(nsip, token, f"/nitro/v1/config/{binding}/{quote(vserver_name, safe='')}")
+    return [b for b in _as_list(result.get(binding)) if isinstance(b, dict)] if result else []
+
+
+def add_bot_profile(nsip, token, profile_name, comment=None):
+    """POST botprofile. CLI: add bot profile <name> [-comment ...]."""
+    body = {"name": profile_name}
+    if comment:
+        body["comment"] = comment
+    return add_appfw_binding(nsip, token, "botprofile", body)
+
+
+def add_bot_policy(nsip, token, policy_name, rule, profile_name, comment=None):
+    """POST botpolicy. CLI: add bot policy <name> -rule <expr> -profileName <profile>."""
+    body = {"name": policy_name, "rule": rule, "profilename": profile_name}
+    if comment:
+        body["comment"] = comment
+    return add_appfw_binding(nsip, token, "botpolicy", body)
+
+
+def add_vserver_botpolicy_binding(nsip, token, vserver_type, vserver_name, policy_name, priority):
+    """
+    Bindet eine Bot-Policy an einen LB-/CS-VServer. ANNAHME (nicht gegen eine
+    Appliance verifiziert): wie bei Responder-Policies wird zusaetzlich
+    "bindpoint": "REQUEST" gesendet; lehnt NetScaler das Feld ab (Invalid
+    argument), wird einmal ohne dieses Feld wiederholt.
+    """
+    binding_type = "lbvserver_botpolicy_binding" if vserver_type == "lb" else "csvserver_botpolicy_binding"
+    body = {"name": vserver_name, "policyname": policy_name, "priority": priority}
+    ok, error = add_appfw_binding(nsip, token, binding_type, {**body, "bindpoint": "REQUEST"})
+    if not ok and error and "invalid argument" in error.lower():
+        ok, error = add_appfw_binding(nsip, token, binding_type, body)
+    return ok, error
+
+
+def get_bot_profile_bindings(nsip, token, binding_type, profile_name):
+    """Eintraege eines Bindungstyps (z.B. botprofile_blacklist_binding) eines Bot-Profils."""
+    result = nitro_request(nsip, token, f"/nitro/v1/config/{binding_type}/{quote(profile_name, safe='')}")
+    return [b for b in _as_list(result.get(binding_type)) if isinstance(b, dict)] if result else []
+
+
+def delete_bot_profile_binding(nsip, token, binding_type, profile_name, args):
+    """
+    DELETE <binding_type>/<profil>?args=k:v,k:v - die args identifizieren den
+    Eintrag (laut NITRO-Doku z.B. bot_blacklist + bot_blacklist_value).
+    Gibt (True, None) oder (False, Fehlertext) zurueck.
+    """
+    arg_string = ",".join(f"{k}:{quote(str(v), safe='')}" for k, v in args.items())
+    url = (f"{_base_url(nsip)}/nitro/v1/config/{binding_type}/"
+           f"{quote(profile_name, safe='')}?args={arg_string}")
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('delete', url, headers=headers, cookies=cookies, verify=_verify(), timeout=10)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (DELETE {binding_type} {profile_name}): {e}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (DELETE {binding_type} {profile_name}): {error}")
+    return False, error
+
+
+def unbind_vserver_policy(nsip, token, kind, vserver_type, vserver_name, policy_name, priority=None):
+    """
+    Loest eine Policy von einem LB-/CS-VServer (CLI: unbind lb|cs vserver <name> -policyName <p> [-type REQUEST]).
+    kind: "appfw" (WAF) oder "bot". NITRO: DELETE <lb|cs>vserver_<kind>policy_binding/<vserver>?args=policyname:<p>.
+    Welche Argumente der NetScaler zum Identifizieren der Bindung verlangt, ist je Version/Bindungstyp
+    unterschiedlich dokumentiert - deshalb mehrere Varianten der Reihe nach (nur policyname; dann mit
+    bindpoint REQUEST bzw. priority). Erste erfolgreiche Variante gewinnt; bei Misserfolg wird der Fehler
+    des ERSTEN Versuchs gemeldet (die Folgeversuche scheitern meist aus demselben Grund).
+    Gibt (True, None) oder (False, Fehlertext) zurueck.
+    """
+    binding_type = f"{'lb' if vserver_type == 'lb' else 'cs'}vserver_{kind}policy_binding"
+    attempts = [{"policyname": policy_name}]
+    if kind == "bot":
+        attempts.append({"policyname": policy_name, "bindpoint": "REQUEST"})
+    if priority is not None:
+        attempts.append({"policyname": policy_name, "priority": priority})
+        if kind == "bot":
+            attempts.append({"policyname": policy_name, "priority": priority, "bindpoint": "REQUEST"})
+    first_error = None
+    for args in attempts:
+        ok, error = delete_bot_profile_binding(nsip, token, binding_type, vserver_name, args)
+        if ok:
+            return True, None
+        first_error = first_error or error
+    return False, first_error
+
+
+def unset_bot_profile_fields(nsip, token, profile_name, fields):
+    """
+    Setzt Felder eines Bot-Profils zurueck (POST botprofile?action=unset), z.B. wenn
+    ein Textfeld geleert wurde - NetScaler lehnt leere Werte im PUT ab.
+    """
+    url = f"{_base_url(nsip)}/nitro/v1/config/botprofile?action=unset"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    body = {"botprofile": {"name": profile_name, **{f: True for f in fields}}}
+    try:
+        response = _send('post', url, headers=headers, cookies=cookies, json=body, verify=_verify(), timeout=10)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (unset botprofile {profile_name}): {e}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (unset botprofile {profile_name}): {error}")
     return False, error

@@ -1,6 +1,7 @@
 (function () {
     var POLL_STORAGE_KEY = 'analysis-poll-interval';
     var ACTION_FILTER_STORAGE_KEY = 'analysis-filter-action';
+    var SOURCE_FILTER_STORAGE_KEY = 'analysis-filter-source';
     var pollTimer = null;
 
     // Von analysis.html eingebettete, in der aktuellen Sprache uebersetzte
@@ -34,6 +35,7 @@
     function applyFilters() {
         var searchInput = document.getElementById('filter-search');
         var actionSelect = document.getElementById('filter-action');
+        var sourceSelect = document.getElementById('filter-source');
         var emptyMessage = document.getElementById('filter-empty-message');
         var clearButton = document.getElementById('filter-search-clear');
         if (!searchInput || !actionSelect) return;
@@ -45,6 +47,7 @@
 
         var search = searchInput.value.trim().toLowerCase();
         var actionFilter = actionSelect.value;
+        var sourceFilter = sourceSelect ? sourceSelect.value : 'all';
 
         var entries = document.querySelectorAll('#log-container .log-entry');
         var visibleCount = 0;
@@ -53,12 +56,16 @@
             var action = entry.getAttribute('data-action') || '';
             var searchable = entry.getAttribute('data-search') || '';
 
+            var isBlocked = entry.hasAttribute('data-blocked')
+                ? entry.getAttribute('data-blocked') === '1'
+                : action === 'blocked';
             var matchesAction = actionFilter === 'all'
-                || (actionFilter === 'blocked' && action === 'blocked')
-                || (actionFilter === 'not_blocked' && action !== 'blocked');
+                || (actionFilter === 'blocked' && isBlocked)
+                || (actionFilter === 'not_blocked' && !isBlocked);
             var matchesSearch = !search || searchable.indexOf(search) !== -1;
+            var matchesSource = sourceFilter === 'all' || (entry.getAttribute('data-source') || 'waf') === sourceFilter;
 
-            var visible = matchesAction && matchesSearch;
+            var visible = matchesAction && matchesSearch && matchesSource;
             entry.style.display = visible ? '' : 'none';
             if (visible) visibleCount++;
         });
@@ -128,6 +135,7 @@
         var pollSelect = document.getElementById('poll-interval');
         var searchInput = document.getElementById('filter-search');
         var actionSelect = document.getElementById('filter-action');
+        var sourceSelect = document.getElementById('filter-source');
         if (!pollSelect) return;
 
         var savedInterval = localStorage.getItem(POLL_STORAGE_KEY);
@@ -138,6 +146,19 @@
         var savedAction = localStorage.getItem(ACTION_FILTER_STORAGE_KEY);
         if (actionSelect && savedAction && actionSelect.querySelector('option[value="' + savedAction + '"]')) {
             actionSelect.value = savedAction;
+        }
+
+        // Quelle: ?source=waf|bot|all aus dem Menue hat Vorrang vor dem gemerkten Wert
+        if (sourceSelect) {
+            var wanted = sourceSelect.getAttribute('data-initial')
+                || localStorage.getItem(SOURCE_FILTER_STORAGE_KEY);
+            if (wanted && sourceSelect.querySelector('option[value="' + wanted + '"]')) {
+                sourceSelect.value = wanted;
+            }
+            sourceSelect.addEventListener('change', function () {
+                localStorage.setItem(SOURCE_FILTER_STORAGE_KEY, sourceSelect.value);
+                applyFilters();
+            });
         }
 
         // Filter auf die bereits serverseitig gerenderten Einträge anwenden

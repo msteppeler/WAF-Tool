@@ -1,0 +1,14 @@
+{# Hinweis "CEF-Logging nicht aktiv" (WAF-Dashboard + Logging-Seite). Bleibt unsichtbar, bis static/js/cef_banner.js
+   per /waf/cef-status meldet, dass CEF-Logging aus ist. #}
+<div class="cef-banner" id="cef-banner" hidden
+     data-status-url="{{ url_for('waf_cef_status') }}" data-enable-url="{{ url_for('waf_cef_enable') }}"
+     data-confirm-title="{{ t('cef.confirm_title') }}" data-confirm-text="{{ t('cef.confirm_text') }}"
+     data-confirm-submit="{{ t('cef.confirm_submit') }}" data-cancel="{{ t('cef.cancel') }}"
+     data-session-expired="{{ t('cef.session_expired') }}" data-network-error="{{ t('cef.network_error') }}">
+    <div class="cef-banner-text">
+        <strong>{{ t('cef.banner_title') }}</strong>
+        <span>{{ t('cef.banner_text') }}</span>
+        <span class="cef-banner-message" id="cef-banner-message" role="status"></span>
+    </div>
+    <button type="button" class="cef-banner-button" id="cef-banner-enable">{{ t('cef.enable_button') }}</button>
+</div>

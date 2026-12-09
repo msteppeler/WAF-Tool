@@ -1,14 +1,16 @@
 <div class="log-entry {{ entry.severity_class }}"
      data-entry-id="{{ entry_id }}"
      data-action="{{ entry.action|lower }}"
+     data-source="{{ entry.source }}"
+     data-blocked="{{ 1 if entry.is_blocked else 0 }}"
      data-search="{{ entry.raw_line|lower }}">
     <div class="log-entry-summary" onclick="toggleDetails('log-{{ entry_id }}')">
         <span class="log-time">{{ entry.timestamp }}</span>
-        <span class="log-check-name">{{ entry.label }}</span>
+        <span class="log-check-name"><span class="source-badge source-{{ entry.source }}">{{ entry.source|upper }}</span> {{ entry.label }}</span>
         <span class="log-src">{{ entry.src }} → {{ entry.request_url }}</span>
         <span class="log-method">{{ entry.method }}</span>
         {% if entry.profile %}
-            <a href="{{ url_for('dashboard') }}?jump_profile={{ entry.profile|urlencode }}#profile-{{ entry.profile }}"
+            <a href="{{ url_for('bot.dashboard' if entry.source == 'bot' else 'dashboard') }}?jump_profile={{ entry.profile|urlencode }}#profile-{{ entry.profile }}"
                class="log-profile profile-link" onclick="event.stopPropagation();">{{ entry.profile }}</a>
         {% else %}
             <span class="log-profile">–</span>
@@ -24,14 +26,16 @@
             <span class="k">{{ t('logging.detail_request_url') }}</span>
             <span class="v">{{ entry.request_url }}</span>
         </div>
+        {% if entry.cef_severity %}
         <div class="detail-row">
             <span class="k">{{ t('logging.detail_severity') }}</span>
             <span class="v">{{ entry.severity_label }} (CEF {{ entry.cef_severity }})</span>
         </div>
+        {% endif %}
         {% for field in entry.details %}
             <div class="detail-row">
                 <span class="k">{{ field.label }}</span>
-                {% if field.key == 'cs3' %}
+                {% if field.key in ('cs3', 'session') %}
                     <a href="#" class="v profile-link transaction-link"
                        data-filter-value="{{ field.value }}"
                        onclick="event.preventDefault(); filterByValue(this.dataset.filterValue);">{{ field.value }}</a>

@@ -5,7 +5,13 @@ const defaultStates = {
     'vservers': 'open',
     'waf-profiles': 'open',
     'signatures': 'open',
-    'signature-categories': 'open'
+    'signature-categories': 'open',
+    'bot-policies': 'open',
+    'bot-default-profiles': 'closed',
+    'bot-custom-profiles': 'open',
+    'bot-config-signatures': 'open',
+    'bot-config-profiles': 'open',
+    'bot-config-vservers': 'open'
 };
 
 function toggleSection(sectionId) {
@@ -53,7 +59,8 @@ function jumpToProfile(profileName) {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
-    const sections = ['policies', 'default-profiles', 'custom-profiles', 'vservers', 'waf-profiles', 'signatures', 'signature-categories'];
+    const sections = ['policies', 'default-profiles', 'custom-profiles', 'vservers', 'waf-profiles', 'signatures', 'signature-categories',
+        'bot-policies', 'bot-default-profiles', 'bot-custom-profiles', 'bot-config-signatures', 'bot-config-profiles', 'bot-config-vservers'];
     sections.forEach(function(id) {
         const content = document.getElementById('content-' + id);
         const toggle = document.getElementById('toggle-' + id);

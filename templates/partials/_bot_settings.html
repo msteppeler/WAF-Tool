@@ -1,0 +1,37 @@
+{#
+    Editierbare Profil-Felder (Checkbox-Liste / Text) mit Speichern/Verwerfen -
+    gleiche Klassen wie bei WAF, damit profile_checks.js die Aenderungen erkennt.
+    Variablen: profile, check_key, settings (Liste aus enrich_bot_profile)
+#}
+{% for entry in settings %}
+    <div class="detail-row">
+        <span class="k" title="{{ entry.name }}">{{ entry.label }}</span>
+        {% if entry.input == 'checkbox-list' %}
+            <span class="detail-field-checkbox-list" data-field="{{ entry.name }}" data-original='{{ entry.value|tojson }}'>
+                {% for opt in entry.options %}
+                    <label class="detail-checkbox-option">
+                        <input type="checkbox" class="detail-field-input" data-field="{{ entry.name }}"
+                               value="{{ opt }}" {% if opt in entry.value %}checked{% endif %}> {{ opt }}
+                    </label>
+                {% endfor %}
+            </span>
+        {% elif entry.input == 'select' %}
+            <select class="detail-field-input cookie-transform-select" data-field="{{ entry.name }}" data-original="{{ entry.value }}">
+                <option value="" {% if not entry.value %}selected{% endif %}>–</option>
+                {% for opt in entry.options %}
+                    <option value="{{ opt }}" {% if opt == entry.value %}selected{% endif %}>{{ opt }}</option>
+                {% endfor %}
+            </select>
+        {% else %}
+            <input type="text" class="detail-field-input" data-field="{{ entry.name }}"
+                   data-original="{{ entry.value }}" value="{{ entry.value }}" autocomplete="off">
+        {% endif %}
+    </div>
+{% endfor %}
+{% if settings %}
+    <div class="check-detail-action-row" hidden>
+        <button type="button" class="check-action-save" onclick="saveCheckDetails(this)">{{ t('check.save') }}</button>
+        <button type="button" class="check-action-cancel" onclick="cancelCheckDetails(this)">{{ t('check.discard') }}</button>
+        <span class="check-action-message"></span>
+    </div>
+{% endif %}

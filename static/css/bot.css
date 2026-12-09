@@ -1,0 +1,33 @@
+/* BOT-Seiten (Dashboard/Konfiguration) */
+.bot-badge {
+    background: #FFF1E0;
+    border: 1px solid #F0C48A;
+    color: #8A5300;
+}
+.bot-config-actions { margin-top: 6px; }
+.bot-bind-link {
+    background: none; border: none; padding: 0;
+    color: var(--accent-strong); font-size: 11px; cursor: pointer; text-align: left;
+}
+.bot-bind-link:hover { text-decoration: underline; }
+
+/* Bindungslisten in den Check-Details */
+.bot-bindings { margin-top: 8px; }
+.bot-binding-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 8px; }
+.bot-binding-table th, .bot-binding-table td {
+    text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border);
+    font-family: var(--mono); font-weight: 400; overflow-wrap: anywhere;
+}
+.bot-binding-table th { font-family: var(--sans); font-weight: 600; color: var(--text-secondary); }
+.bot-binding-delete {
+    background: none; border: 1px solid var(--border); border-radius: 3px;
+    padding: 1px 8px; font-size: 11px; color: var(--danger); cursor: pointer;
+}
+.bot-binding-delete:hover { border-color: var(--danger); }
+.bot-binding-form { border-top: 1px dashed var(--border); padding-top: 8px; }
+.bot-binding-form-title { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.bot-binding-form input[type="text"], .bot-binding-form select { min-width: 220px; }
+.signature-card-default { cursor: default; }
+.bot-sig-state:empty { display: none; }
+.bot-sig-actions { display: inline-flex; gap: 12px; }
+.bot-sig-delete:hover { color: var(--danger, #c0392b); }

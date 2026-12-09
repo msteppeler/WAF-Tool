@@ -1,8 +1,9 @@
 """
 Parser für NetScaler-Logzeilen im CEF-Format (Common Event Format).
 
-Filtert aus dem Inhalt von ns.log ausschließlich AppFirewall(WAF)-Einträge
-heraus und zerlegt jede Zeile in ein strukturiertes Dict.
+Filtert aus dem Inhalt von ns.log die AppFirewall(WAF)- und Bot-Management-
+(BOT)-Einträge heraus und zerlegt jede Zeile in ein strukturiertes Dict.
+Jeder Eintrag trägt 'source' = 'waf' oder 'bot'.
 
 Beispielzeile:
 Sep 16 07:49:51 <local0.info> 192.168.123.150  CEF:0|Citrix|NetScaler|NS14.1|
@@ -622,11 +623,53 @@ def _parse_policy_hit(entry):
     return entry
 
 
+# ---------------------------------------------------------------------------
+# BOT-Erkennung
+# ---------------------------------------------------------------------------
+# ANNAHME (nicht an echten Logzeilen verifiziert): Bot-Management-Ereignisse
+# stehen im selben CEF-Format wie WAF-Ereignisse. Sie werden daran erkannt,
+# dass der Ereignisname (z.B. APPFW_BOT_RATE_LIMIT oder BOT_BLACKLIST) oder
+# die Signatur-ID (CEF-Feld "BOT") ein eigenstaendiges Token "BOT" enthaelt.
+# Passt das bei euren Logs nicht, genuegt es, BOT_TOKEN_RE anzupassen.
+BOT_TOKEN_RE = re.compile(r'(?:^|_)BOT(?:_|$)')
+
+BOT_CHECK_LABELS = {
+    'STATIC_SIGNATURE': 'Bot Static Signature',
+    'WHITELIST': 'Bot Allow List',
+    'BLACKLIST': 'Bot Block List',
+    'RATE_LIMIT': 'Bot Rate Limit',
+    'RATELIMIT': 'Bot Rate Limit',
+    'DEVICE_FINGERPRINT': 'Bot Device Fingerprint',
+    'DEVICEFINGERPRINT': 'Bot Device Fingerprint',
+    'IP_REPUTATION': 'Bot IP Reputation',
+    'IPREPUTATION': 'Bot IP Reputation',
+    'TRAP': 'Bot Trap',
+    'TPS': 'Bot TPS',
+    'SIGNATURE': 'Bot Signature',
+}
+
+
+def is_bot_event(signature_id, name):
+    """True, wenn Signatur-ID oder Ereignisname ein BOT-Token enthalten."""
+    return bool(BOT_TOKEN_RE.search(signature_id or '') or BOT_TOKEN_RE.search(name or ''))
+
+
+def bot_check_label(name):
+    """Lesbare Bezeichnung fuer einen BOT-Ereignisnamen (Fallback: aufbereiteter Name)."""
+    core = re.sub(r'^(?:APPFW_)?BOT_?', '', name or '')
+    if core in BOT_CHECK_LABELS:
+        return BOT_CHECK_LABELS[core]
+    for key, label in BOT_CHECK_LABELS.items():
+        if key in core:
+            return label
+    return 'Bot: ' + (core.replace('_', ' ').title() if core else (name or 'Event'))
+
+
 def parse_cef_line(line):
     """Zerlegt eine einzelne CEF-Logzeile. Gibt None zurück, wenn es keine
-    (gültige) AppFW-CEF-Zeile ist."""
+    (gültige) AppFW- oder BOT-CEF-Zeile ist."""
     line = line.strip()
-    if not line or 'CEF:' not in line or 'APPFW' not in line:
+    if not line or 'CEF:' not in line or ('APPFW' not in line and 'BOT' not in line):
         return None
 
     match = CEF_LINE_RE.match(line)
@@ -634,7 +677,8 @@ def parse_cef_line(line):
         return None
 
     data = match.groupdict()
-    if data['signature_id'] != 'APPFW':
+    is_bot = is_bot_event(data['signature_id'], data['name'])
+    if data['signature_id'] != 'APPFW' and not is_bot:
         return None
 
     ext = _parse_extension(data['extension'])
@@ -648,7 +692,8 @@ def parse_cef_line(line):
         'timestamp': data['timestamp'],
         'device_ip': data['device_ip'],
         'name': data['name'],
-        'label': CHECK_TYPE_LABELS.get(data['name'], data['name']),
+        'source': 'bot' if is_bot else 'waf',
+        'label': bot_check_label(data['name']) if is_bot else CHECK_TYPE_LABELS.get(data['name'], data['name']),
         'cef_severity': data['severity'],
         'src': ext.get('src', ''),
         'method': ext.get('method', ''),
@@ -660,7 +705,75 @@ def parse_cef_line(line):
         'details': detail_fields,
         'raw_line': line,
     }
+    if is_bot:
+        return entry  # WAF-Relaxation-Felder (Buffer Overflow, SQL, ...) gelten nicht fuer BOT
     return _parse_policy_hit(_parse_csrf_tag(_parse_cookie_consistency(_parse_cmd_injection(_parse_sql_injection(_parse_buffer_overflow(_parse_start_url(entry)))))))
+
+
+# Natives (nicht-CEF) BOT-Logformat, z.B.:
+#   Nov 26 10:43:49 <local0.info> 192.168.123.150  11/26/2026:10:43:49 GMT  0-PPE-0 : default BOT
+#   BOT_STATIC_SIGNATURE 279 0 :  192.168.223.59 133-PPE0 <session> <profil> <meldung> <drop>
+NATIVE_BOT_RE = re.compile(
+    r'^(?P<timestamp>\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2})\s+'
+    r'<(?P<facility>[^>]+)>\s+'
+    r'(?P<device_ip>\S+)\s+'
+    r'(?P<ns_time>\d{2}/\d{2}/\d{4}:\d{2}:\d{2}:\d{2})\s+(?P<tz>\S+)\s+'
+    r'(?P<ppe>\S+)\s*:\s+(?P<partition>\S+)\s+BOT\s+(?P<name>BOT_\w+)\s+'
+    r'(?P<msg_id>\d+)\s+(?P<seq>\d+)\s*:\s+'
+    r'(?P<src>\S+)\s+(?P<ppe_id>\S+)\s+(?P<session>\S+)\s+(?P<profile>\S+)\s+'
+    r'(?P<message>.*?)\s*(?:<(?P<action>[^<>]*)>)?\s*$'
+)
+_NATIVE_URL_RE = re.compile(r'\bURL:(\S+)')
+_NATIVE_TYPE_RE = re.compile(r'\bType:(\S+)')
+_NATIVE_UA_RE = re.compile(r'User-Agent:(.*?)(?=\s+Type:|\s+URL:|$)')
+
+
+def parse_bot_native_line(line):
+    """Zerlegt eine BOT-Zeile im nativen ns.log-Format. None, wenn die Zeile nicht passt."""
+    if ' BOT BOT_' not in line:
+        return None
+    match = NATIVE_BOT_RE.match(line.strip())
+    if not match:
+        return None
+    d = match.groupdict()
+    message = d['message']
+
+    url_match = _NATIVE_URL_RE.search(message)
+    type_match = _NATIVE_TYPE_RE.search(message)
+    ua_match = _NATIVE_UA_RE.search(message)
+
+    detail_fields = []
+    for label, value in (
+        ('User-Agent', ua_match.group(1).strip() if ua_match else ''),
+        ('Type', type_match.group(1) if type_match else ''),
+        ('Session', d['session']),
+        ('Partition', d['partition']),
+        ('PPE', d['ppe_id']),
+        ('Message ID', d['msg_id']),
+        ('Zeit (NetScaler)', f"{d['ns_time']} {d['tz']}"),
+    ):
+        if value:
+            detail_fields.append({'key': 'session' if label == 'Session' else label,
+                                  'label': label, 'value': value})
+
+    return {
+        'timestamp': d['timestamp'],
+        'device_ip': d['device_ip'],
+        'name': d['name'],
+        'source': 'bot',
+        'native': True,
+        'label': bot_check_label(d['name']),
+        'cef_severity': '',
+        'src': d['src'],
+        'method': '',
+        'action': (d['action'] or '').strip(),
+        'profile': d['profile'],
+        'severity_label': '',
+        'message': message,
+        'request_url': url_match.group(1) if url_match else '',
+        'details': detail_fields,
+        'raw_line': line,
+    }
 
 
 def severity_css_class(entry):
@@ -695,6 +808,8 @@ def action_css_class(action):
     action = (action or '').strip().lower()
     if action in ('blocked', 'dropped'):
         return f'act-{action}'
+    if action in ('drop', 'block', 'reset', 'redirect'):   # natives BOT-Format: <drop>
+        return 'act-blocked'
     if action == 'not blocked':
         return 'act-notblocked'
     if not action or action == 'none':
@@ -704,21 +819,23 @@ def action_css_class(action):
 
 def is_blocked_action(action):
     """True, wenn das 'act'-Feld eine tatsaechliche Blockierung bedeutet."""
-    return (action or '').strip().lower() == 'blocked'
+    return (action or '').strip().lower() in ('blocked', 'drop', 'block', 'reset', 'redirect')
 
 
 def parse_appfw_log(raw_text, max_entries=300):
     """
-    Filtert aus dem kompletten ns.log-Inhalt alle AppFW/CEF-Zeilen heraus
+    Filtert aus dem kompletten ns.log-Inhalt alle AppFW- und BOT-CEF-Zeilen heraus
     und gibt sie strukturiert zurück, neueste zuerst.
     """
     entries = []
     for line in raw_text.splitlines():
-        entry = parse_cef_line(line)
+        entry = parse_cef_line(line) or parse_bot_native_line(line)
         if entry:
             entry['severity_class'] = severity_css_class(entry)
             entry['action_class'] = action_css_class(entry['action'])
             entry['is_blocked'] = is_blocked_action(entry['action'])
+            if entry.get('native'):   # keine CEF-Schwere im nativen Format: Farbe nach Aktion
+                entry['severity_class'] = 'sev-alert' if entry['is_blocked'] else 'sev-informational'
             entries.append(entry)
 
     entries.reverse()  # ns.log ist chronologisch aufsteigend -> neueste zuerst

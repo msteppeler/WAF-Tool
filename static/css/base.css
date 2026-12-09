@@ -272,3 +272,30 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
     .section-content, .section-toggle, .kpi { transition: none; }
 }
+
+/* Hinweis "CEF-Logging nicht aktiv" (WAF-Dashboard + Logging-Seite) */
+.cef-banner {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    justify-content: space-between;
+    margin: 0 0 16px;
+    padding: 12px 16px;
+    border: 1px solid var(--warning);
+    border-left-width: 4px;
+    border-radius: 6px;
+    background: var(--warning-bg);
+}
+.cef-banner[hidden] { display: none; }
+.cef-banner-text { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.cef-banner-ok { border-color: var(--success); background: var(--success-bg); }
+.cef-banner-button {
+    flex: none;
+    cursor: pointer;
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    padding: 6px 14px;
+    background: var(--accent);
+    color: #FFFFFF;
+}
+.cef-banner-button:hover { background: var(--accent-strong); }

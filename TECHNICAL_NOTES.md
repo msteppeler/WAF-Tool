@@ -79,7 +79,7 @@ glance but is actually intentional.
   approach, unused since switching to the file-upload approach) as well as the route
   `/policy/<name>/toggle` together with `nitro.toggle_waf_policy()` (unreachable since the
   Enable/Disable button was removed from the Dashboard). No functional change, just
-  cleanup - confirmed with the full regression suite.
+  cleanup.
 
 ## Common tasks
 
@@ -453,7 +453,7 @@ library only:
 - `translate(locale, key)`: returns the translation, falling back to English and then to
   the key itself (a missing key thus stands out visibly instead of throwing an exception or
   staying empty).
-- `TRANSLATIONS`: nested dict per language. A test checks that all 4 languages have exactly
+- `TRANSLATIONS`: nested dict per language. All 4 languages must have exactly
   the same keys (no forgotten translation).
 
 **Wiring** (`app.py`): `@app.before_request` determines `g.locale` fresh on EVERY request
@@ -515,11 +515,6 @@ Policies", "vServer", "Hits", "Request-URL", "All"/"Blocked"/"Not Blocked") rema
 deliberately untranslated - these are NetScaler's own GUI terms; an administrator should
 recognize them regardless of the tool's language.
 
-Tested with all 4 languages as well as the fallback case (unsupported browser language, no
-Accept-Language header) - both the login page (directly via the Flask test client, since
-the Playwright mock servers force a login state and `/` would otherwise redirect
-immediately) and the Dashboard page in the browser (incl. `<html lang>`, nav renaming,
-removed Activate button).
 
 ## Final cleanup: short messages, details in the log, dead code removed
 
@@ -556,11 +551,6 @@ functions (`_set_locale`, `_inject_translation_helper`, `extract_policy_hits`, `
 caught by comparing the list of functions and decorators before and after, and restored; the final comparison shows only the intended
 functions removed or added.
 
-**Tests.** The eleven earlier runs were kept and adapted to the new wording; they now also check that the messages are short (length
-limits, none of the old detail wording) and that the details reach the log. Run on a fresh copy of the project: all pass (classification,
-position translation with the random comparison against the reference model and the five injected errors, schema limits and fallback,
-category flow, refresh, build scenarios).
-
 ## NetScaler validates the imported file against a schema - one bad value rejects the whole object
 
 **User's error** on "Create in NetScaler": `Problem validating Imported object against specification (NITRO 3257)`; `ns.log`:
@@ -570,7 +560,7 @@ are trying to import is invalid`. Builds without translated Snort rules had work
 **Cause.** The `LogString` of a translated rule was the ET message unchanged, and ET messages can be longer than 128 characters.
 NetScaler validates the whole file against a schema, so that one value made it reject everything - including the Citrix rules.
 Until now no translated rule had ever been imported on the appliance (the structure was modelled on the exported file, but not
-imported), and the test suite had no model of the format's limits, which is why this was not caught.
+imported), which is why this was not caught.
 
 **What Citrix's own file shows** (the user's `testsig.xml`, 3057 rules; observed maxima are lower bounds of the real limits):
 `LogString` at most 128 characters and none above (304 rules at 120 or more), only printable ASCII, a trailing CVE kept when long;
@@ -585,13 +575,11 @@ per rule; `LITERAL` pattern at most 132; `PCRE` pattern at most 253; at most 6 p
 - Shorter regexes: characters Citrix itself escapes with a single backslash (`. \ / [ ] ? - $ ( ) & " % > ' | + : < = # ~ ,`) are written
   that way (`\/`, `\.`), everything else non-alphanumeric stays `\xHH`; gaps use the forms Citrix uses (`{n}`, `{0,N}`, `{n,}`, `.*?`),
   never `{0,0}`. Checked character by character: for each of the 95 printable ASCII characters (and hex bytes, and `nocase`) the literal
-  matches exactly that character; the 207,636-comparison random test against the reference model still shows 0 differences, and the five
-  injected errors are still detected.
+  matches exactly that character.
 - **If the import is still rejected** (a limit we do not know): the tool reads the latest matching lines from `ns.log` (the file the
   Logging page already reads; NITRO only says "see ns.log") and shows them. If the category also has Citrix rules, it repeats the import
   with the Citrix rules only and says clearly that the translated rules were NOT included and why. A Snort-only category is not retried
   (it would become an object with no active rule); other errors (e.g. "already exists") are unchanged.
-- Tests now apply every known limit to every generated rule.
 
 **NOT VERIFIED:** further schema facets we have not seen (the observed maxima are only lower bounds); whether `Comment` has a tighter limit
 than we stay under; and, as before, whether NetScaler accepts the regex patterns and how it matches them. The fallback means a surprise no
@@ -644,8 +632,7 @@ patterns: URL literal `/ping.cgi` as fast match, method `POST`, body `pingstr=` 
 itself uses, but the exact combination is new); against what a `HTTP_URL` / body / header pattern is matched (normalised or raw,
 whole body or lines) - the literals have the same uncertainty; the regex run time on very large bodies (lazy `.*?` between at most three
 patterns; the literal prefilter should keep it rare); and `nocase` on the *literal* patterns (the regex handles it, the separate literal
-does not - unchanged caveat). Tests that previously used `depth`/`endswith`/`distance` as a stand-in for "too complex" were switched to
-options that still block (`pcre`, `urilen`, `bsize`).
+does not - unchanged caveat).
 
 ## First real ET Open numbers, and what they changed
 
@@ -694,7 +681,7 @@ traffic will show surprises.
 Tested: 15 classification cases for `target`, the `flowbits` variants (set, unset, set+target, isset, isnotset, noalert, mixed, noalert as
 keyword), response rules, and the unchanged blockers (`threshold`, `bsize`, `distance`, `pcre`); the three ownCloud rules rebuilt from
 the options named in the user's output (2049614 now translatable, 2049615 `response`, 2049617 `pcre`); the "alone" counts; the real Linksys rule
-still rejected; and all earlier test runs (classification, refresh message, category flow, build scenarios, nc23 reproduction).
+still rejected.
 
 ## Making the Snort side explain itself (test with nextcloud / owncloud / caldav / carddav)
 
@@ -743,12 +730,6 @@ skipped on purpose, because they were disabled for false positives, and these ru
 contains no usable rules for nextcloud / owncloud / caldav / carddav - only the next "Update rule database" and
 `--term` on the user's data can show it.
 
-Tested by reproducing the user's case (53 NVD CVEs from mocked old hits, the real Citrix file, a Snort set from `exploit`
-only with one too-complex ownCloud rule): the create and build messages name the file list, the missing files and the
-complex CVE; `--term ownCloud` shows the Snort rule as too complex (`depth`, `endswith`) and Citrix rules 998560/998561;
-`--term caldav` explains the empty result; the refresh message counts active and disabled rules per file. All earlier
-checks (classification, generator, category flow, refresh message, build scenarios) still pass.
-
 ## Snort translator widened: several patterns, more locations, safer whitelist, and a location-detection bug
 
 > **PARTLY SUPERSEDED**: the statement below that position options (`depth, offset, within, distance, startswith, endswith`) stay blocking no longer holds - see "Positions (distance, within, startswith, endswith, depth, offset) are now translated, as regex" above. `urilen`, `bsize`, `isdataat`, `pcre` and `threshold` still block.
@@ -762,7 +743,7 @@ the location when it came *directly* after the content, so such rules fell out a
 notations were mixed up although they work differently: `http_uri` (underscore) is a modifier for the *preceding*
 pattern only, `http.uri` (dot) is a sticky buffer for all *following* patterns. A pattern after `http_uri` without
 its own modifier lies in the default buffer, not in the URL. `_extract_content_matches()` now implements exactly
-that. Found by a test case, not by looking at real ET data.
+that.
 
 **Finding 2 - the one-pattern limit was stricter than needed.** The user's `testsig.xml` shows how Citrix itself
 represents Snort rules: several `<Pattern>` elements in one rule - 992 rules with 2 patterns, 813 with 3, 191 with
@@ -867,9 +848,7 @@ rules are loaded (message with hint, three NVD rows); the sync after loading rul
 the too-complex and the Joomla Snort rule left out, NVD rows and the NVD date untouched, no duplicates); a repeat
 sync (stable) and a shrinking Snort set (its CVE disappears, NVD rows stay); the build with the large category
 checked against an independent computation of the expected rule ids; the objects page rendering the large
-category. The earlier build scenarios (Citrix-only, Snort-only, only-too-complex, dead end, import failure) still
-pass. Browser-level tests were not re-run (the sandbox was reset earlier and those servers were lost); no
-template or JavaScript changed.
+category.
 
 ## Why a WordPress category got no Snort rules: too narrow a source, and no visibility into why
 
@@ -1009,8 +988,6 @@ extra rules); and the whole build route with the real file as the Citrix source 
 Snort-only translatable, Citrix plus translated plus skipped, only-untranslatable (rejected, zero NITRO
 calls), Citrix-only (message unchanged), true dead end, and an import failure reported as an error. The
 Snort-only case sends exactly one upload and one import and contains no `vendortype`/`merge` field.
-The browser regression suite from earlier sessions was not re-run: the sandbox was reset and those test
-servers were lost, and this change touches only backend files (no templates, JavaScript or CSS).
 
 ## Merge step confirmed blocked by a known-fragile NetScaler API area, not our code
 
@@ -1042,8 +1019,7 @@ older underscore style (`http_uri`) our `_HTTP_OPTION_KEYWORDS` list only covere
 cause a bug here (the rule's protocol was explicitly `http`, which alone already triggers
 `is_http=True`), but was a real latent gap for a `tcp`-protocol rule using only the newer
 dot-notation buffers - now fixed by adding the dot-notation equivalents alongside the
-existing underscore ones. Re-verified the full existing parser test suite still passes
-unchanged.
+existing underscore ones.
 
 **Not yet resolved:** whether/how the merge step can be made to work reliably. Proposed to
 the user two ways forward rather than continuing to guess blindly: (1) test the merge
@@ -1232,13 +1208,6 @@ different, binding-based relaxation feature (structurally similar to the existin
 injection relaxation rules), not implemented here; would need to be requested and built
 separately if wanted.
 
-Both browser tests that exercised the removed checkbox-list feature were rewritten rather
-than deleted outright: the now-invalid assertions (checkbox presence, selecting/saving card
-types) were replaced with assertions that the Credit Card section shows only X-Out and no
-checkbox-list, while the still-valid parts of those same tests (the Command Injection and
-SQL Injection dropdowns, tested in the same files) were kept unchanged. Full regression
-suite re-run afterward, 391 checks, all passing.
-
 ## Real NITRO error text now surfaced for every profile update (was previously swallowed)
 
 **User report:** saving the new Credit Card checkboxes failed with only this app's own
@@ -1268,23 +1237,16 @@ crashed (`AttributeError`, uncaught) when a response's JSON body was `None` or a
 other than a dict (e.g. a bare HTTP 500 with no response body at all) - `body.get(...)` on
 a non-dict raises `AttributeError`, not the `ValueError` the function was only catching.
 This surfaced immediately once `update_appfw_profile` started routing through this helper:
-the test mock simulating a NetScaler 500-with-no-body response caused an unhandled
-exception deep in Flask instead of a clean JSON error response, hanging a test that waited
-for the (never-arriving) "teilweise konfiguriert" message. Fixed by checking
+a NetScaler 500-with-no-body response caused an unhandled
+exception deep in Flask instead of a clean JSON error response. Fixed by checking
 `isinstance(body, dict)` before calling `.get()`, falling back to the HTTP status as before
-for any non-dict or missing body - this could plausibly have affected a REAL NetScaler
-error response too (not just the test mock), so this is a genuine robustness fix, not just
-a test artifact.
+for any non-dict or missing body - this can happen with a real NetScaler
+error response too.
 
 Tested directly against the exact reported scenario (a simulated NITRO error on saving
 credit-card types) - the real NITRO message and error code now appear in full in the
 response. All 7 call sites individually re-tested with a simulated failure, confirming each
-surfaces the real error text instead of its old generic wording. Full regression suite
-re-run afterward; one pre-existing browser test (profile creation's "partial success" path)
-started timing out once routed through the fixed `_extract_nitro_error`, which traced
-directly to the second bug above rather than a regression from the main fix - fixed
-together, confirmed with 405 checks passing; route/decorator sanity check re-run again (26
-routes, no orphaned definitions).
+surfaces the real error text instead of its old generic wording.
 
 ## Fixed bugs found by the user: SQL Injection dropdown missing, Credit Card checkboxes invisible
 
@@ -1321,20 +1283,6 @@ Ordinary non-checkbox-list fields are deliberately unaffected by this change - a
 `sqlinjectiontype` (for example) still correctly stays hidden, to avoid suddenly surfacing
 a large number of previously-hidden empty fields across every other check as an unintended
 side effect of this fix.
-
-Tested by adding a second mock profile with `creditcardaction` set but `creditcardnumber`
-entirely absent (reproducing the exact reported scenario) - confirms the checkbox list now
-renders with nothing checked, and that selecting a type and saving from this empty starting
-state works correctly end to end. Also re-tested the three existing scenarios (empty list
-present, field entirely absent, field with real values) directly against
-`structure_profile_checks()`, plus a regression check that an ordinary empty text field
-(`sqlinjectiontype=''`) is still correctly hidden as before.
-
-While adding the second mock profile, several *other* existing browser tests broke because
-they located "the first profile on the page" positionally and now found two - fixed by
-appending the new mock profile at the end of the list (preserving index 0 for the existing
-one) and scoping a couple of ambiguous `.profile-subheading` locators with `.first()`. Full
-regression suite re-run afterward, 405 checks, all passing.
 
 ## More check-detail labels, three new dropdowns, and the first multi-select (checkbox-list) field
 
@@ -1403,9 +1351,7 @@ Tested end to end in the browser: unchecking/checking credit-card types, Discard
 reverting to the pre-edit selection, Save sending the exact expected JSON array, and -
 important edge case - Discard *after* a successful Save correctly reverting to the
 newly-saved state rather than the original page-load state. The Command Injection Type
-dropdown was verified to show all five options with the right labels. Full regression suite
-re-run afterward, 395 checks, all passing; route/decorator sanity check re-run again (26
-routes, no orphaned definitions).
+dropdown was verified to show all five options with the right labels.
 
 ## NetScaler version in the sidebar, further Configuration-page translations, readable check-detail labels
 
@@ -1451,13 +1397,6 @@ its raw NITRO name, shown additionally as a hover tooltip on the label) rather t
 crashing - built by Claude alone, without needing the user to enumerate every field, as
 asked; coverage is necessarily incomplete for rarely-used fields, extendable by adding
 entries to the dictionary.
-
-Old tests that asserted literal German text (`"kein Backend gebunden"`, `"Signatur:
-lab_waf_sig"`, `"noch nicht geladen"`, etc.) needed updating to their English equivalents -
-expected fallout of translation work, not a regression, same pattern as earlier
-Dashboard/Logging translation steps. Full regression suite re-run afterward, 376 checks,
-all passing; route/decorator sanity check re-run again too (26 routes, no orphaned
-definitions).
 
 ## Signature rule database now always uses the current Citrix version (mapping file)
 
@@ -1507,8 +1446,7 @@ resolves the current file itself, automatically, on every click.
 Tested with the real mapping file content as a fixture: correct sort order, automatic
 "newest" selection, an explicit older-release selection actually loading a different file,
 a request for a release no longer listed (clear error, no crash), and the previous plain
-`url` override still working unchanged. Full regression suite re-run afterward, 351 checks,
-all passing.
+`url` override still working unchanged.
 
 ## Signature rule database: dropdown removed again, automatic freshness check instead
 
@@ -1543,9 +1481,7 @@ that clearly visible.
 Tested in the browser for all three states (never loaded, up to date, outdated - the
 outdated case via a realistic page load with an intercepted, lowered
 `data-loaded-version`, not just a client-side variable poke) plus screenshots of the
-up-to-date and outdated states. Full regression suite re-run afterward, 356 checks, all
-passing; the route/decorator sanity check from the previous incident was run again too
-(26 routes, no orphaned function definitions).
+up-to-date and outdated states.
 
 ## Fixed bug: drop highlight flickered / only appeared to work near the edge
 
@@ -2099,3 +2035,69 @@ python app.py       # http://localhost:5000 (development server)
 
 Note: `PROTOCOL` in `nitro.py` is set to `http`. For production use, switch to `https` and
 adjust the certificate check (`verify=False`).
+
+## BOT Management (Dashboard, Logging, Konfiguration)
+
+- Menü: Hauptpunkte **WAF** und **BOT** (je Dashboard mit Policies/Default-/Custom-Profile und Konfiguration) sowie **Logging** als eigenständiger Punkt. Die Zähler im Menü gelten für beide Module auf jeder Seite (`nav_counts.py`, 30 s Cache pro Sitzung, jede POST-Aktion verwirft ihn).
+- Logging (`/analysis`) ist eine gemeinsame Seite; jeder Eintrag hat `source` = `waf`/`bot` (Badge), Dropdown "Quelle" (All/WAF/BOT, im Browser gemerkt). Der Aktionsfilter nutzt `data-blocked` (`drop`, `block`, `reset`, `redirect` zählen als blockiert).
+- `bot_routes.py` (Blueprint `/bot`): Dashboard (Default- und Custom-Profile getrennt; ON/OFF-Checks per PUT umschaltbar), Konfiguration (nur Custom-Profile als ziehbare Karten; Drop auf eine vServer-Zeile öffnet den Dialog, der Policy anlegt und bindet).
+- Default-Profile: `DEFAULT_BOT_PROFILE_NAMES` (BOT_BYPASS/BLOCK/DROP/LOG/RESET/STATS, **Annahme**) oder `builtin=IMMUTABLE`.
+- BOT-Logformat (`log_parser.parse_bot_native_line`), Beispiel:
+  `... 0-PPE-0 : default BOT BOT_STATIC_SIGNATURE 279 0 :  <client> <ppe> <session> <profil> <meldung> <drop>`
+  Aus der Meldung werden `URL:`, `Type:` und `User-Agent:` gelesen. Zusätzlich bleibt die CEF-Variante (`BOT_TOKEN_RE`) erhalten. Relaxations gibt es für BOT nicht.
+- Ungeprüfte NITRO-Annahmen: Feldnamen `bot_enable_white_list`, `bot_enable_black_list`, `bot_enable_rate_limit`, `bot_enable_ip_reputation`, `bot_enable_tps`, `devicefingerprint`, `trap` (`BOT_PROFILE_CHECKS`); Bindung an vServer sendet `bindpoint=REQUEST` und wiederholt ohne, falls NetScaler das Feld ablehnt.
+- `nitro.py`: `update_appfw_profile` nutzt den gemeinsamen `_put_object` (auch für `botprofile`).
+- Check-Konfiguration im BOT-Dashboard (`BOT_CHECK_CONFIG` in `bot_routes.py`, Feldnamen aus der NITRO-Doku): Jeder Check klappt auf. Profilfelder (Device Fingerprint: `devicefingerprintaction`; Trap: `trapaction`, `trapurl`; Allgemein: `signature`, `errorurl`, `comment`) werden wie bei WAF mit Speichern/Verwerfen geändert (`profile_checks.js`, Route per `data-details-url`). Leere Textfelder werden per `botprofile?action=unset` zurückgesetzt, leere Aktionslisten als `NONE` geschrieben.
+- Bindungslisten für Block List, Allow List, Rate Limit und IP Reputation (`botprofile_*_binding`): werden beim ersten Aufklappen nachgeladen; Hinzufügen per POST, Löschen per `DELETE ...?args=<flag>:true,<schlüsselfelder>`. Ändern = Löschen + neu anlegen. **Nicht umgesetzt:** TPS-, Captcha-, Trap-Insertion- und Keyboard/Mouse-Bindungen. Die Typ-Werte (z. B. Block-List-Typ `IPv4/SUBNET/EXPRESSION`) folgen der Doku und werden serverseitig geprüft.
+
+### BOT: Session-Link und Signaturen
+- Logging: Die Session-ID einer nativen BOT-Zeile (Detailfeld `Session`, `key='session'`) wird wie die WAF-Transaktions-ID (`cs3`) als Link gerendert und setzt per `filterByValue()` den Suchfilter.
+- Signaturen: `get_bot_signatures` liest `GET botsignature` (strukturiert; Fallback: CLI-Freitext im `response`-Feld). Eingebaute Objekte (Name beginnt mit `*` oder enthält "default") erhalten ein Default-Badge, werden aber angezeigt.
+- Zuweisung per Drag & Drop (Signaturkarte auf Profilkarte) -> `POST /bot/objects/assign-signature` -> `PUT botprofile {signature: <name>}`; eine vorhandene Zuweisung wird ersetzt. Annahme (nicht an einer Appliance verifiziert): `botsignature`-Felder `name`/`comment`/`src` und das Profilfeld `signature`.
+- Nicht umgesetzt: Signatur-Objekte importieren/löschen/bearbeiten, Bearbeiten einzelner Signaturregeln.
+- BOT-Konfiguration: Reihenfolge Signaturen -> Profile -> vServer (wie WAF). Der Bind-Dialog (Profil auf vServer ziehen) entspricht dem WAF-Dialog: Kontext, Policy-Name, Regel-Typ (Hostname/URL/frei) mit generiertem Ausdruck, vorgeschlagene Priorität (höchste am vServer + 10).
+- BOT-Dashboard, "Allgemein": `signature` ist ein Dropdown der vorhandenen Signatur-Objekte (`get_bot_signatures`); eine zugewiesene, nicht gelistete Signatur bleibt als Option erhalten, die leere Option setzt das Feld per `unset` zurück.
+- BOT-Signaturen, Default: Default-Objekte (Name mit `*` oder "default") sind nicht ziehbar, im Dashboard-Dropdown nicht enthalten und werden von `/bot/objects/assign-signature` abgelehnt. Eine bereits zugewiesene Default-Signatur bleibt im Dropdown als aktuelle Auswahl sichtbar, damit sie nicht versehentlich zurückgesetzt wird.
+- Clone: `POST /bot/objects/signatures/clone` entspricht dem CLI-Klon laut Citrix (`shell cp /netscaler/default_bot_signatures.json /var/tmp/x`, `import bot signature local:x <name>`): Die App liest `/netscaler/default_bot_signatures.json` per NITRO `systemfile` (GET), legt sie unter `/var/tmp/cloned_sign_<name>` ab (POST) und importiert mit `src=local:<datei>`. Name max. 31 Zeichen. Nicht verifiziert: ob NITRO systemfile den Ort `/netscaler` lesen darf; sonst nennt die Meldung die manuellen Shell-Befehle. Die Citrix-Auto-Update-Datei (`sig-r…`) lässt sich NICHT per `import bot signature` (URL oder local:) importieren (auch in der CLI getestet: Fehler 3197) - sie wird nur über `update bot signature` bzw. die Auto-Update-Funktion des NetScalers verwendet; die App nutzt aus Citrix nur die Mapping-Datei für den Aktualitätsvergleich.
+- Aktualität (`bot_signatures.py`): Mapping `https://nsbotsignatures.s3.amazonaws.com/BotSignatureMapping.json` wird vom App-Server geladen. Passender Eintrag: gleicher Release wie der NetScaler und Build <= NetScaler-Build, dann höchste Signatur-Version. Verglichen wird mit dem Feld `version` der botsignature-Objekte (Default-Objekte, Version 0, pflegt NetScaler per Auto-Update und werden nicht verglichen). Veraltete eigene Signaturen erhalten einen "Aktualisieren"-Link (`update bot signature <name>`, NITRO `botsignature?action=update`).
+- BOT-Signaturen löschen: `POST /bot/objects/signatures/delete` -> `DELETE botsignature/<name>`; Default-Objekte, nicht vorhandene und von Profilen verwendete Signaturen (Profilnamen in der Meldung) werden vorab abgelehnt. Der Update-Button ("update bot signature") ist an allen eigenen Signaturen immer sichtbar, nicht nur bei veralteten.
+- Importfehler (NITRO 3197): NetScaler schreibt die Ursache (`ns import: ERROR: ...`, `Failed to download ...`) erst ca. eine Sekunde NACH dem Befehl in ns.log; die App wartet deshalb 2 s und hängt die Zeilen nach dem `import bot signature`-Befehl an die Meldung an. Stand: Import per direkter Citrix-URL scheiterte trotz Internetzugang am NetScaler (Ursache offen).
+- BOT-Signatur-Update (Leiste "Auf Updates prüfen"): Der Dialog zeigt die neueste Citrix-Version und die Versionen der eigenen Signaturen und aktualisiert alle veralteten (`POST /bot/objects/signatures/update`, je `update bot signature <name>`). Die Update-Links an den einzelnen Karten entfallen (an den Karten bleibt nur "Löschen"). Quelle wählbar: `netscaler` = der NetScaler lädt selbst von seiner Signature-URL (braucht DNS/Internet); `tool` = für NetScaler ohne Internet: Das Tool spiegelt die öffentlichen Citrix-Dateien unter `/bot/sigmirror/<token>/BotSignatureMapping.json` bzw. `.../botsigs/<Datei>` (ohne Login, signiertes Token 15 min, nur diese festen Pfade), setzt die Signature-URL der Bot-Einstellungen (`botsettings.signatureurl`) nur für die Dauer des Updates auf diesen Spiegel und stellt den ursprünglichen Wert danach immer wieder her (Meldung "ACHTUNG", falls das scheitert). Entspricht dem von Citrix dokumentierten Weg "Signaturdateien auf lokalem Server bereitstellen, Signature Auto Update URL darauf zeigen lassen". Nicht an einer Appliance verifiziert: dass der NetScaler die Signaturdateien relativ zur Mapping-Datei (`botsigs/...`) lädt und `update bot signature` synchron arbeitet.
+- Signaturdateien je Firmware (WAF und BOT): `firmware_match.select_for_firmware(entries, ns_version)` wählt aus der Citrix-Mapping-Datei den neuesten Eintrag für den Release des verbundenen NetScalers (z. B. 13.1 / 14.1 / 15.1; `ns_version` aus `nitro.get_ns_version`, steht seit der Anmeldung in der Sitzung und wird sonst nachgeladen): gleicher Release, Build <= NetScaler-Build, höchste Signatur-Version (numerisch), dann höchste Schema-Version. Vorher nahm WAF immer den global neuesten Eintrag (`entries[0]`), der zu einer anderen Firmware gehören konnte. Gibt es für den Release keine Datei (z. B. neue Firmware 15.1 vor dem Citrix-Release der Signaturen), wird der nächstniedrigere Release verwendet und ein Hinweis angezeigt/in die Meldung aufgenommen; bei unbekannter Firmware die global neueste Datei samt Hinweis. Betrifft: WAF-Regel-Datenbank-Update (`/objects/signature-rules/refresh`, Aktualitätsanzeige über `recommended` in `/available`), BOT-Aktualitätsprüfung, BOT-Update. Eine explizite Auswahl (release/build/schema im Request) bleibt möglich. Annahme: Eine Signaturdatei eines Releases gehört nur zu Firmware desselben Releases; nicht an einer Appliance geprüft.
+
+## Policy vom VServer entfernen (WAF + BOT)
+- Button "Entfernen" an jeder Policy in den VServer-Zeilen (`.vp-unbind`), Dialog in `static/js/vserver_unbind.js` (gemeinsam für WAF und BOT).
+- Routen: `POST /objects/unbind-policy` (WAF) und `POST /bot/objects/unbind-policy` (BOT); Body: vserver_name, vserver_type (lb|cs), policy_name. Es wird geprüft, dass die Bindung existiert.
+- NITRO: `DELETE <lb|cs>vserver_<appfw|bot>policy_binding/<vserver>?args=policyname:<p>`; bei Fehler werden Varianten mit `bindpoint:REQUEST` (nur BOT) und `priority` probiert (`nitro.unbind_vserver_policy`). Nicht an einer echten Appliance verifiziert. Policy und Profil bleiben bestehen.
+
+## Fehlerbehebungen 2026-12-08
+- `set_cookie_consistency_transform()` liefert jetzt `(ok, tokens, had_block, error)`; vorher wurde das Tupel aus `update_appfw_profile()` als Erfolg gewertet (immer wahr -> UI zeigte auch bei NITRO-Ablehnung "Übernommen").
+- `add_appfw_starturl_binding()` läuft über `add_appfw_binding()` und gibt `(ok, Fehlertext)` zurück; die Route zeigt den NITRO-Text.
+- Profil-/Policy-Namen werden in `get_appfw_profile()` und `get_policy_vserver_bindings()` mit `quote()` kodiert (wie in `update_appfw_profile()` / den vServer-Aufrufen).
+- README: XSS aus der Liste der Relaxation-Buttons entfernt (es gibt dafür weder Parser noch Route; vorhanden sind SQL/Command Injection, Cookie Consistency, CSRF, Buffer Overflow, Start URL, Deny URL).
+- `.env.example` neu; README beschreibt `cp .env.example .env` (ohne `.env` bricht `docker compose up` ab). Ein leerer `SECRET_KEY=` fällt auf den Platzhalter zurück. `signature_db.init_db()` legt das DB-Verzeichnis selbst an, daher kein leerer `data/`-Ordner im Repo nötig.
+
+## Sicherheit (2026-12-08)
+- **Protokoll/TLS zum NetScaler** (`nitro.py`): `PROTOCOL = "http"` und alle `verify=False` entfallen. `_base_url(nsip)`: Eingabe mit Schema (`http://…`, `https://…:8443`) gilt wie eingegeben, sonst `NETSCALER_PROTOCOL` (Standard **https**). `_verify()` liefert pro Request den `verify=`-Wert: `NETSCALER_CA_BUNDLE` (Pfad) vor `NETSCALER_VERIFY_TLS` (Standard true). Die Anmeldeadresse wird gegen `NSIP_RE` geprüft (Host[:Port], optional Schema; kein Pfad/User/Query). `nitro_login_detail()` liefert `(token, hinweis)`; bei SSL-/Verbindungsfehlern zeigt das Login-Formular, welche Variable zu setzen ist. Das Log enthält nur den Fehlertyp (keine URL/Antwort).
+  **Verhaltensänderung:** Wer bisher eine IP ohne Schema für einen HTTP-only-NetScaler eingab, muss `http://<IP>` schreiben oder `NETSCALER_PROTOCOL=http` setzen; bei HTTPS mit selbstsigniertem Zertifikat `NETSCALER_CA_BUNDLE` setzen (oder im Lab `NETSCALER_VERIFY_TLS=false`).
+- **SECRET_KEY** (`security.load_secret_key`): Umgebung, sonst zufälliger Schlüssel in `.secret_key` neben der DB (0600, `O_EXCL`, bei Mehrfachstart wird die vorhandene Datei gelesen); nicht beschreibbar → Zufallsschlüssel nur im Speicher (Warnung). Kein Platzhalter im Quellcode.
+- **Serverseitige Sitzung** (`security.ServerSideSessionInterface`): Die komplette Flask-Sitzung (u. a. `auth_token`) liegt im Speicher des Prozesses; das Cookie enthält nur eine signierte, zufällige ID (HttpOnly, SameSite=Lax, `SESSION_COOKIE_SECURE`). Gleitendes Ablaufen (`SESSION_LIFETIME_MINUTES`, Standard 480), Obergrenze 1000 Sitzungen, neue ID bei Login und Logout (`rotate_id`). Folge: **genau ein Worker-Prozess** (gunicorn `--workers 1 --threads 4`); mehrere Prozesse teilen den Speicher nicht und würden Anmeldungen „verlieren“. Bei Neustart sind alle abgemeldet.
+- **Logout** ruft `nitro_logout()` (`POST /nitro/v1/config/logout`, best effort, 5 s) und verwirft die Sitzung.
+- **Start per `python3 app.py`**: `127.0.0.1`, kein Debug; `HOST`, `PORT`, `FLASK_DEBUG` per Umgebung (opt-in).
+- **Snort-Regeln** bleiben bewusst `block,log` (`NATIVE_RULE_ACTIONS`); ein „erst nur loggen“-Schalter wurde nicht eingebaut (Entscheidung des Nutzers).
+- **Container**: `python:3.12-slim`, Benutzer UID 10001, schreibbar nur `/data` (Volume `waf-data`: DB + `.secret_key`), Code `:ro`, `read_only`, `cap_drop: ALL`, `no-new-privileges`; `requirements.txt` exakt gepinnt (gunicorn 23.0.0 nicht in dieser Umgebung installiert/getestet). Docker-Build und -Start wurden hier nicht ausgeführt.
+- **Offen/Annahmen:** Die UI spricht HTTP (TLS über Reverse Proxy, siehe README „Security notes“); es gibt keine eigene Benutzerverwaltung und keinen CSRF-Token (Schutz: SameSite=Lax, JSON-POSTs); `nitro_logout` und das TLS-Verhalten gegen eine echte Appliance sind nicht verifiziert.
+
+## CEF-Logging-Hinweis (2026-12-08)
+- Die Logging-Seite parst nur CEF (`log_parser.parse_cef_line`); ohne `set appfw settings -CEFLogging ON` (Standard: aus) schreibt die WAF im nativen Format und die Seite bleibt leer. (BOT hat ein eigenes natives Format und ist davon nicht betroffen.)
+- `nitro.get_appfw_cef_logging()`: `GET appfwsettings`, Feld `cef` (oder `ceflogging`), Ergebnis `ON`/`OFF`/`None` (Feld fehlt oder nicht lesbar → kein Hinweis, kein falscher Alarm). `nitro.set_appfw_cef_logging()`: `PUT appfwsettings {"cef": "ON"}`; nur bei „Invalid/Unknown argument" ein zweiter Versuch mit `ceflogging`; sonst wird der NITRO-Fehler durchgereicht (z. B. fehlende Rechte; bekannt: bei zu kleinem `importsizelimit` lehnt der NetScaler `set appfw settings` mit „Import limit should be greater than…" ab, CTX225026).
+- Routen: `GET /waf/cef-status` → `{"status": "on"|"off"|"unknown"}`, `POST /waf/cef-enable` (liest nach dem PUT erneut und meldet Erfolg nur, wenn der NetScaler nicht weiter OFF meldet).
+- UI: `partials/_cef_banner.html` (WAF-Dashboard und Logging-Seite) + `static/js/cef_banner.js`: Abfrage beim Laden der Seite (nicht bei jedem Poll), Banner nur bei „off", Bestätigungsdialog, danach grüne Erfolgsmeldung. Texte de/en/it/fr (`cef.*`). Das Feld `cef` ist aus der NITRO-Referenz übernommen, nicht gegen eine echte Appliance geprüft.
+- Wirkung auf andere Auswertungen: Mit CEF ändert sich das Format in ns.log und an Syslog-Servern; Citrix beschreibt, dass z. B. ältere Command-Center-Dashboards CEF-Zeilen nicht anzeigten (CTX208622).
+
+## Konfiguration automatisch speichern (2026-12-08)
+- Bisher wurde nirgends `save ns config` ausgeführt; Änderungen lagen nur in der laufenden Konfiguration. Jetzt: `nitro._send(method, url, …)` ersetzt alle direkten `requests.post/put/delete`-Aufrufe der Schreibfunktionen und zählt (pro Thread/Request) jede **erfolgreiche** Änderung; Ausnahmen: Login, Logout, `save` selbst und `/config/systemfile` (Datei-Upload ändert keine Konfiguration).
+- `app.before_request` setzt den Zähler zurück; `app.after_request` (`_save_ns_config_after_changes`) ruft bei Zähler > 0 **einmal** `nitro.save_ns_config()` (`POST nsconfig?action=save`, Body `{"nsconfig": {}}`) – nicht je Einzelaufruf (mehrstufige Aktionen wie Policy anlegen + binden, Update über botsettings-URL-Wechsel). Gilt für WAF- und BOT-Routen, weil die Hooks an der App hängen.
+- Scheitert das Speichern: Aktion bleibt gültig; JSON-Antworten erhalten `config_saved: false` und eine Warnung in `message` (die UI zeigt `message` ohnehin an); Log-Eintrag im Server-Log. Bei Erfolg `config_saved: true`, Meldung unverändert. Abschaltbar: `NETSCALER_AUTO_SAVE=false`.
+- Auch teilweise erfolgreiche Aktionen werden gespeichert (der NetScaler hat die Änderungen bereits in der laufenden Konfiguration; ein späteres Speichern durch jemand anderen würde sie ohnehin mitnehmen).
+- Neue Schreibfunktionen in `nitro.py` MÜSSEN `_send()` statt `requests.post/put/delete` nutzen, sonst wird nicht gespeichert. Nicht gegen eine echte Appliance geprüft (`nsconfig?action=save` laut NITRO-Referenz; HA/Cluster nicht berücksichtigt).

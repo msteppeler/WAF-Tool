@@ -337,7 +337,8 @@ function checkSignatureFreshness() {
         .then(function (response) { return response.json(); })
         .then(function (data) {
             if (!data.success || !data.entries.length) return;  // stiller Fehlschlag - kein Netz o.ae., Statuszeile bleibt wie vom Server gerendert
-            var newestVersion = data.entries[0].version;  // entries ist bereits neueste zuerst sortiert (siehe /available)
+            // Neueste Version FUER DIE FIRMWARE des NetScalers ("recommended"), nicht die global neueste
+            var newestVersion = (data.recommended || data.entries[0]).version;
 
             freshnessEl.classList.remove('rules-db-freshness-current', 'rules-db-freshness-outdated');
             if (!loadedVersion) {

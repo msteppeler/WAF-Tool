@@ -34,6 +34,9 @@
                     <div class="vserver-policy-item">
                         <span class="vp-priority" title="Priorität">{{ p.priority if p.priority is not none else '–' }}</span>
                         <span class="vp-name">{{ p.name }}</span>
+                        <button type="button" class="vp-unbind" title="Policy von diesem VServer lösen (unbind)"
+                                data-endpoint="{{ url_for('objects_unbind_policy') }}" data-policy="{{ p.name }}" data-profile="{{ p.profile or '' }}"
+                                onclick="event.stopPropagation(); openUnbindPolicyDialog(this)">Entfernen</button>
                         <span class="vp-profile">
                             {% if p.profile %}
                                 {% if p.profile_exists %}

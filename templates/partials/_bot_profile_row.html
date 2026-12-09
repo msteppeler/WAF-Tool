@@ -1,0 +1,59 @@
+<div class="profile-row" id="profile-{{ profile.name }}">
+    <div class="profile-summary" onclick="toggleDetails('profile-{{ profile.name }}')">
+        <span class="profile-name">{{ profile.name }}</span>
+        <span class="profile-type bot-badge">BOT</span>
+        {% if profile.comment %}<span class="profile-comment">{{ profile.comment }}</span>{% endif %}
+    </div>
+    <div class="profile-details" id="details-profile-{{ profile.name }}">
+        {% if profile._checks %}
+            <div class="profile-subheading"><span>{{ t('bot.checks') }}</span></div>
+            <div class="checks-list open">
+                {% for check in profile._checks %}
+                    <div class="check-row" id="check-row-{{ profile.name }}-{{ check.key }}"
+                         data-profile="{{ profile.name }}" data-check-key="{{ check.key }}">
+                        <div class="check-summary {% if not check.has_details %}no-details{% endif %}"
+                             {% if check.has_details %}onclick="toggleDetails('check-{{ profile.name }}-{{ check.key }}'); loadBotBindings(this.closest('.check-row'));"{% endif %}>
+                            <span class="check-name {% if not check.active %}inactive{% endif %}">{{ check.label }}</span>
+                            <span class="check-boxes" onclick="event.stopPropagation()">
+                                <label><input type="checkbox" class="bot-check-box" {% if check.active %}checked{% endif %}> {{ t('bot.enabled') }}</label>
+                                <span class="check-action-message bot-toggle-message"></span>
+                            </span>
+                        </div>
+                        {% if check.has_details %}
+                            <div class="check-details" id="details-check-{{ profile.name }}-{{ check.key }}"
+                                 data-profile="{{ profile.name }}" data-check-key="{{ check.key }}"
+                                 data-details-url="{{ url_for('bot.save_details', profile_name=profile.name, check_key=check.key) }}">
+                                {% with settings = check.settings, check_key = check.key %}
+                                    {% include "partials/_bot_settings.html" %}
+                                {% endwith %}
+                                {% if check.has_bindings %}
+                                    <div class="bot-bindings" data-profile="{{ profile.name }}" data-check-key="{{ check.key }}">
+                                        <span class="bot-bindings-loading">{{ t('bot.bindings_hint') }}</span>
+                                    </div>
+                                {% endif %}
+                            </div>
+                        {% endif %}
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+
+        <div class="profile-subheading" onclick="toggleDetails('check-{{ profile.name }}-general')">
+            <span>{{ t('bot.general') }}</span>
+            <span class="section-toggle closed" id="arrow-check-{{ profile.name }}-general">▾</span>
+        </div>
+        <div class="check-details" id="details-check-{{ profile.name }}-general"
+             data-profile="{{ profile.name }}" data-check-key="general"
+             data-details-url="{{ url_for('bot.save_details', profile_name=profile.name, check_key='general') }}">
+            {% with settings = profile._general, check_key = 'general' %}
+                {% include "partials/_bot_settings.html" %}
+            {% endwith %}
+            {% for item in profile._info %}
+                <div class="detail-row">
+                    <span class="k">{{ item.label }}</span>
+                    <span class="v">{{ item.value }}</span>
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>

@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Lokale, zur Laufzeit erzeugte Daten - NICHT versionieren
+# (enthaelt ggf. NetScaler-Zugangsdaten-Session-Reste, Kategorie-/CVE-Daten)
+waf_monitor.db
+waf_monitor.db-journal
+
+# Umgebungsvariablen (NetScaler-Zugangsdaten, SECRET_KEY etc.)
+.env
+
+# Editor-/OS-Artefakte
+.vscode/
+.idea/
+.DS_Store
+
+# Von Node/Playwright erzeugte Testartefakte, falls lokal ausgefuehrt
+node_modules/
+
+# Zufaelliger Sitzungsschluessel (security.py), falls SECRET_KEY nicht gesetzt ist
+.secret_key

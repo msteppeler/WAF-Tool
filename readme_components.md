@@ -16,6 +16,11 @@ usage instructions ("how do I..."), see `README.md`. For deeper technical backgr
 | `signature_file_parser.py` | Downloads and parses the public Citrix signature file (XML). Builds its own copy of this file with only certain rules enabled, and can add translated Snort rules to it as new native rules (the basis for "Create in NetScaler"). |
 | `snort_rule_parser.py` | Downloads and parses the free ET Open Snort/Suricata rule file and decides which rules are simple enough to translate into native NetScaler rules. Used to fill CVE gaps the Citrix signature file doesn't cover. |
 | `nvd_client.py` | Queries the NVD (National Vulnerability Database) for CVEs matching a keyword - the data source for the signature categories. |
+| `bot_routes.py` | The BOT module as a Flask blueprint (`/bot`): BOT Dashboard and Configuration pages, profile checks and their entry lists, signature assign/clone/delete/update, the temporary signature mirror for NetScalers without internet, binding and unbinding bot policies. |
+| `bot_signatures.py` | Reads the public Citrix bot signature mapping file and downloads signature files (used by the BOT freshness check and update). |
+| `firmware_match.py` | Picks the newest signature file for the firmware release of the connected NetScaler (used for WAF and BOT). |
+| `nav_counts.py` | The counters shown in the navigation for WAF and BOT (cached briefly per session). |
+| `security.py` | Security building blocks: the random `SECRET_KEY` handling and the server-side session store (only a signed session ID goes into the browser cookie). |
 | `translations.py` | The complete multi-language support (German/Italian/French/English): browser-language detection and all text strings translated so far. |
 
 ## Templates (pages)
@@ -27,6 +32,8 @@ usage instructions ("how do I..."), see `README.md`. For deeper technical backgr
 | `templates/error.html` | A custom 404 error page matching the rest of the design. |
 | `templates/dashboard.html` | The Dashboard page: policies, default and custom profiles with their security checks. |
 | `templates/analysis.html` | The Logging page: the continuously refreshed list of `ns.log` entries with filter and search tools. |
+| `templates/bot_dashboard.html` | The BOT Dashboard: bot policies, default and custom profiles with their checks. |
+| `templates/bot_objects.html` | The BOT Configuration page: signatures, bot profiles, vServers - linkable via drag and drop. |
 | `templates/objects.html` | The Configuration page: signature categories, signatures, WAF profiles, vServers - all linkable via drag and drop. |
 
 ## Templates (reusable building blocks)
@@ -52,6 +59,9 @@ usage instructions ("how do I..."), see `README.md`. For deeper technical backgr
 | `partials/_cookie_consistency_actions.html` | Button for switching Cookie Consistency over to Transform. |
 | `partials/_csrf_tag_actions.html` | Relaxation button for CSRF form-tagging hits. |
 | `partials/_denyurl_actions.html` | Button to create a deny-URL rule from a logged request. |
+| `partials/_bot_profile_row.html`, `partials/_bot_settings.html` | A bot profile row with its checks, and the editable settings/entry lists of a check. |
+| `partials/_cef_banner.html` | The "CEF logging is not active" notice with its enable button (WAF Dashboard and Logging page). |
+| `partials/_bot_vserver_row.html` | A single vServer row on the BOT Configuration page, with its bound bot policies and the "Remove" button. |
 | `partials/_vserver_row.html` | A single vServer row on the Configuration page, with its backends and bound policies. |
 
 ## Static files (CSS)
@@ -62,6 +72,7 @@ usage instructions ("how do I..."), see `README.md`. For deeper technical backgr
 | `static/css/login.css` | Styling for the login page. |
 | `static/css/dashboard.css` | Styling for the Dashboard page (policy/profile rows, security-check checkboxes). |
 | `static/css/analysis.css` | Styling for the Logging page (toolbar, log entries, all relaxation dialogs). |
+| `static/css/bot.css` | Styling for the BOT pages (signature cards and bar, profile checks). |
 | `static/css/objects.css` | Styling for the Configuration page (cards, drag-and-drop highlighting, rule-database bar). |
 
 ## Static files (JavaScript)
@@ -80,13 +91,19 @@ usage instructions ("how do I..."), see `README.md`. For deeper technical backgr
 | `static/js/cookie_consistency_actions.js` | Dialog for switching Cookie Consistency to Transform. |
 | `static/js/csrf_tag_actions.js` | Dialog for the CSRF form-tagging relaxation. |
 | `static/js/denyurl_actions.js` | Dialog for creating a deny-URL rule. |
+| `static/js/bot_dashboard.js` | The BOT Dashboard: profile checks, settings and entry lists. |
+| `static/js/bot_config.js` | The BOT Configuration page: drag and drop, bind dialog, signature assign/clone/delete/update. |
+| `static/js/cef_banner.js` | Checks the CEF logging status and enables it after a confirmation. |
+| `static/js/vserver_unbind.js` | The "Remove" (unbind) dialog for policies on a vServer - shared by WAF and BOT. |
 | `static/js/objects.js` | The entire Configuration page: every drag-and-drop operation, every dialog (create/assign/delete profile/category/signature, show details). |
 
 ## Other files
 
 | File | Function |
 |---|---|
-| `requirements.txt` | The two external Python packages that must be installed (Flask, requests). |
+| `Dockerfile`, `docker-compose.yaml` | Container setup: Python 3.12, unprivileged user, read-only file system, data volume `/data`, one gunicorn worker. |
+| `.env.example` | Template for `.env` (copy it before the first start; all values are optional). |
+| `requirements.txt` | The external Python packages, pinned to exact versions (Flask, Werkzeug, itsdangerous, requests, gunicorn). |
 | `schema.sql` | The SQLite schema from `signature_db.py`, for reference only - it's created automatically on startup. |
 | `.gitignore` | Excludes runtime files (`waf_monitor.db`, `.env`, `__pycache__`) from version control. |
 | `README.md` | Usage guide: setup, `.env` values, what you can do on each page. |

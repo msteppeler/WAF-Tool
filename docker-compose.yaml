@@ -1,10 +1,25 @@
 services:
   web:
     build: .
-    container_name: waf-tool-container
+    container_name: waf-tool-container-v4
     ports:
+      # Die UI spricht HTTP (kein TLS). "8080:8000" erreicht sie von jedem Rechner im Netz; fuer nur
+      # lokalen Zugriff "127.0.0.1:8080:8000" verwenden, fuer Zugriff von aussen einen Reverse Proxy mit
+      # TLS davorsetzen (siehe README, Abschnitt "Security notes").
       - "8080:8000"
     env_file:
       - .env
     volumes:
-      - .:/app
+      - .:/app:ro            # Quellcode nur lesend
+      - waf-data:/data       # Datenbank + .secret_key (beschreibbar, bleibt bei Neustarts erhalten)
+    read_only: true          # Dateisystem des Containers schreibgeschuetzt ...
+    tmpfs:
+      - /tmp                 # ... ausser /tmp (fluechtig) und dem Volume /data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  waf-data:

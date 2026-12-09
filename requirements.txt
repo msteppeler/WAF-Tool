@@ -1,3 +1,8 @@
-Flask>=2.3,<4
-requests>=2.31,<3
-gunicorn>=21
+# Exakt gepinnt (reproduzierbare Builds). Aktualisieren: Versionen erhoehen.
+Flask==3.1.3
+Werkzeug==3.1.9
+itsdangerous==2.2.0
+requests==2.34.2
+# gunicorn startet die App im Docker-Container (wird von keiner .py-Datei importiert!).
+# Laeuft nicht unter Windows (dort: flask run bzw. waitress).
+gunicorn==23.0.0
