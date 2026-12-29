@@ -147,6 +147,26 @@ def nitro_logout(nsip, token):
         print(f"Logout-Fehler: {type(e).__name__}")
         return False
 
+def get_ns_role(nsip, token):
+    """
+    Rolle des Knotens, an dem man angemeldet ist: 'standalone', 'primary', 'secondary' oder der rohe Master-State
+    in Kleinbuchstaben (z. B. 'claim', 'inactive'); None, wenn nicht lesbar.
+    ANNAHME (nicht an einer Appliance verifiziert): GET hanode liefert den lokalen Knoten mit id 0; ohne HA-Partner
+    gibt es nur diesen einen Eintrag bzw. hastatus "NOT CONFIGURED" -> standalone. Cluster-Knoten werden nicht erkannt.
+    """
+    result = nitro_request(nsip, token, "/nitro/v1/config/hanode")
+    if not result:
+        return None
+    nodes = [x for x in _as_list(result.get("hanode")) if isinstance(x, dict)]
+    if not nodes:
+        return None
+    local = next((x for x in nodes if str(x.get("id")) == "0"), nodes[0])
+    if len(nodes) <= 1 or "NOT CONFIGURED" in str(local.get("hastatus", "")).upper():
+        return "standalone"
+    state = str(local.get("masterstate") or "").strip().lower()
+    return state or None
+
+
 def get_ns_version(nsip, token):
     """
     Liest die NetScaler-Versionsnummer (GET nsversion) und formt daraus
@@ -1206,3 +1226,299 @@ def unset_bot_profile_fields(nsip, token, profile_name, fields):
     error = _extract_nitro_error(response)
     print(f"FEHLER bei NITRO-Request (unset botprofile {profile_name}): {error}")
     return False, error
+
+
+# ---------------------------------------------------------------------------
+# SSL (Enhanced Profile, Front End)
+# ANNAHME (nicht an einer echten Appliance verifiziert): Objekt- und Feldnamen laut NITRO-Referenz
+# (sslparameter.defaultprofile, sslprofile, sslprofile_sslcipher_binding, sslprofile_ecccurve_binding,
+# sslvserver.sslprofile). Lehnt der NetScaler etwas ab, wird sein Fehlertext angezeigt.
+# ---------------------------------------------------------------------------
+
+def get_ssl_default_profile_state(nsip, token):
+    """True/False, ob das Default-Profil aktiv ist; None = nicht lesbar."""
+    result = nitro_request(nsip, token, "/nitro/v1/config/sslparameter")
+    if not result:
+        return None
+    objs = _as_list(result.get("sslparameter"))
+    if not objs or not isinstance(objs[0], dict):
+        return None
+    value = str(objs[0].get("defaultprofile", "")).strip().upper()
+    return {"ENABLED": True, "DISABLED": False}.get(value)
+
+
+def enable_ssl_default_profile(nsip, token):
+    """set ssl parameter -defaultProfile ENABLED (NICHT rueckgaengig machbar). (True, None) / (False, Fehler)."""
+    return _put_object_no_name(nsip, token, "sslparameter", {"defaultprofile": "ENABLED"})
+
+
+def _put_object_no_name(nsip, token, object_type, body):
+    url = f"{_base_url(nsip)}/nitro/v1/config/{object_type}"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('put', url, headers=headers, cookies=cookies, json={object_type: body},
+                         verify=_verify(), timeout=30)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (PUT {object_type}): {type(e).__name__}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (PUT {object_type}): {error}")
+    return False, error
+
+
+def get_ssl_profiles(nsip, token):
+    result = nitro_request(nsip, token, "/nitro/v1/config/sslprofile")
+    return [p for p in _as_list(result.get("sslprofile")) if isinstance(p, dict)] if result else []
+
+
+def get_ssl_profile_ciphers(nsip, token, profile_name):
+    result = nitro_request(nsip, token, f"/nitro/v1/config/sslprofile_sslcipher_binding/{quote(profile_name, safe='')}")
+    items = [b for b in _as_list(result.get("sslprofile_sslcipher_binding")) if isinstance(b, dict)] if result else []
+    def prio(b):
+        try:
+            return int(b.get("cipherpriority"))
+        except (TypeError, ValueError):
+            return 10**6
+    return sorted(items, key=prio)
+
+
+def get_ssl_profile_curves(nsip, token, profile_name):
+    result = nitro_request(nsip, token, f"/nitro/v1/config/sslprofile_ecccurve_binding/{quote(profile_name, safe='')}")
+    return [b for b in _as_list(result.get("sslprofile_ecccurve_binding")) if isinstance(b, dict)] if result else []
+
+
+def add_ssl_profile(nsip, token, profile_name, protocols, comment=None, profile_type="FrontEnd", extra=None):
+    """POST sslprofile (FrontEnd oder BackEnd). protocols: {'ssl3': bool, 'tls1': ..., 'tls13': bool};
+    extra: weitere (bereits validierte) NITRO-Felder wie denysslreneg, sessreuse, sesstimeout, snienable, hsts, maxage."""
+    body = {"name": profile_name, "sslprofiletype": profile_type}
+    body.update(extra or {})
+    for key, enabled in protocols.items():
+        body[key] = "ENABLED" if enabled else "DISABLED"
+    return add_appfw_binding(nsip, token, "sslprofile", body)
+
+
+def set_ssl_profile_fields(nsip, token, profile_name, fields):
+    """PUT sslprofile (set ssl profile): einzelne Felder eines vorhandenen Profils aendern. -> (ok, Fehlertext)"""
+    return _put_binding(nsip, token, "sslprofile", dict(fields, name=profile_name))
+
+
+def bind_ssl_profile_cipher(nsip, token, profile_name, cipher_name, priority, group=False):
+    """Einzelner Cipher oder Cipher-Gruppe: beides ueber das Feld "ciphername" (wie CLI -cipherName).
+    "cipheraliasname" ist laut NITRO nur ein Ausgabefeld (NITRO 278 beim Schreiben); "group" bleibt der Aufrufer-Kompatibilitaet wegen."""
+    return _put_binding(nsip, token, "sslprofile_sslcipher_binding",
+                        {"name": profile_name, "ciphername": cipher_name, "cipherpriority": priority})
+
+
+def bind_ssl_profile_curve(nsip, token, profile_name, curve_name):
+    return _put_binding(nsip, token, "sslprofile_ecccurve_binding", {"name": profile_name, "ecccurvename": curve_name})
+
+
+def _put_binding(nsip, token, binding_type, body):
+    url = f"{_base_url(nsip)}/nitro/v1/config/{binding_type}"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('put', url, headers=headers, cookies=cookies, json={binding_type: body},
+                         verify=_verify(), timeout=15)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (PUT {binding_type}): {type(e).__name__}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (PUT {binding_type}): {error}")
+    return False, error
+
+
+def unbind_ssl_profile_cipher(nsip, token, profile_name, cipher_name, group=False):
+    return delete_bot_profile_binding(nsip, token, "sslprofile_sslcipher_binding", profile_name,
+                                      {"ciphername": cipher_name})
+
+
+def unbind_ssl_profile_curve(nsip, token, profile_name, curve_name):
+    return delete_bot_profile_binding(nsip, token, "sslprofile_ecccurve_binding", profile_name, {"ecccurvename": curve_name})
+
+
+def get_ssl_vserver_profiles(nsip, token):
+    """{vservername: sslprofile} aus sslvserver; leer, wenn nicht lesbar."""
+    result = nitro_request(nsip, token, "/nitro/v1/config/sslvserver")
+    out = {}
+    for item in (_as_list(result.get("sslvserver")) if result else []):
+        if isinstance(item, dict) and item.get("vservername"):
+            out[item["vservername"]] = item.get("sslprofile")
+    return out
+
+
+def set_ssl_vserver_profile(nsip, token, vserver_name, profile_name):
+    """set ssl vserver <name> -sslProfile <profil>."""
+    return _put_binding(nsip, token, "sslvserver", {"vservername": vserver_name, "sslprofile": profile_name})
+
+
+def unset_ssl_vserver_profile(nsip, token, vserver_name):
+    """unset ssl vserver <name> -sslProfile (POST sslvserver?action=unset). (True, None) / (False, Fehler)."""
+    url = f"{_base_url(nsip)}/nitro/v1/config/sslvserver?action=unset"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('post', url, headers=headers, cookies=cookies,
+                         json={"sslvserver": {"vservername": vserver_name, "sslprofile": True}}, verify=_verify(), timeout=15)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (unset sslvserver {vserver_name}): {type(e).__name__}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (unset sslvserver {vserver_name}): {error}")
+    return False, error
+
+
+# --- Back End: SSL-Services und -ServiceGroups (ANNAHME: Objekt-/Feldnamen laut NITRO-Referenz, nicht verifiziert)
+_SSL_BACKEND_OBJECTS = {"service": ("sslservice", "servicename"), "servicegroup": ("sslservicegroup", "servicegroupname")}
+
+
+def get_services(nsip, token):
+    result = nitro_request(nsip, token, "/nitro/v1/config/service")
+    return [x for x in _as_list(result.get("service")) if isinstance(x, dict)] if result else []
+
+
+def get_servicegroups(nsip, token):
+    result = nitro_request(nsip, token, "/nitro/v1/config/servicegroup")
+    return [x for x in _as_list(result.get("servicegroup")) if isinstance(x, dict)] if result else []
+
+
+def get_ssl_backend_profiles(nsip, token, kind):
+    """{name: sslprofile} aus sslservice bzw. sslservicegroup; leer, wenn nicht lesbar."""
+    obj, key = _SSL_BACKEND_OBJECTS[kind]
+    result = nitro_request(nsip, token, f"/nitro/v1/config/{obj}")
+    out = {}
+    for item in (_as_list(result.get(obj)) if result else []):
+        if isinstance(item, dict) and item.get(key):
+            out[item[key]] = item.get("sslprofile")
+    return out
+
+
+def set_ssl_backend_profile(nsip, token, kind, name, profile_name):
+    """set ssl service|servicegroup <name> -sslProfile <profil>."""
+    obj, key = _SSL_BACKEND_OBJECTS[kind]
+    return _put_binding(nsip, token, obj, {key: name, "sslprofile": profile_name})
+
+
+def unset_ssl_backend_profile(nsip, token, kind, name):
+    """unset ssl service|servicegroup <name> -sslProfile (POST <obj>?action=unset)."""
+    obj, key = _SSL_BACKEND_OBJECTS[kind]
+    url = f"{_base_url(nsip)}/nitro/v1/config/{obj}?action=unset"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('post', url, headers=headers, cookies=cookies, json={obj: {key: name, "sslprofile": True}},
+                         verify=_verify(), timeout=15)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (unset {obj} {name}): {type(e).__name__}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (unset {obj} {name}): {error}")
+    return False, error
+
+
+def get_ssl_cipher_groups(nsip, token):
+    """Namen der Cipher-Gruppen (eingebaut + benutzerdefiniert); leer, wenn nicht lesbar."""
+    result = nitro_request(nsip, token, "/nitro/v1/config/sslcipher")
+    return sorted({g.get("ciphergroupname") for g in _as_list(result.get("sslcipher")) if isinstance(g, dict) and g.get("ciphergroupname")}) if result else []
+
+
+def get_ssl_all_ciphers(nsip, token):
+    """Einzel-Cipher der Appliance ([{'name', 'description'}]) ueber die Gruppe ALL; leer, wenn nicht lesbar.
+    ANNAHME (nicht verifiziert): sslcipher_individualcipher_binding/ALL."""
+    result = nitro_request(nsip, token, "/nitro/v1/config/sslcipher_individualcipher_binding/ALL")
+    out = []
+    for b in (_as_list(result.get("sslcipher_individualcipher_binding")) if result else []):
+        if isinstance(b, dict) and b.get("ciphername"):
+            out.append({"name": b["ciphername"], "description": b.get("description") or ""})
+    return out
+
+
+def delete_ssl_profile(nsip, token, profile_name):
+    """DELETE sslprofile/<name>; schlaegt fehl, solange das Profil noch gebunden ist."""
+    url = f"{_base_url(nsip)}/nitro/v1/config/sslprofile/{quote(profile_name, safe='')}"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('delete', url, headers=headers, cookies=cookies, verify=_verify(), timeout=15)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (DELETE sslprofile {profile_name}): {type(e).__name__}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (DELETE sslprofile {profile_name}): {error}")
+    return False, error
+
+
+# --- Cipher-Gruppen (sslcipher) - ANNAHME: Objekt-/Feldnamen laut NITRO-Referenz, nicht an einer Appliance verifiziert
+def add_ssl_cipher_group(nsip, token, group_name):
+    """add ssl cipher <name> (POST sslcipher). (True, None) / (False, Fehlertext)."""
+    return add_appfw_binding(nsip, token, "sslcipher", {"ciphergroupname": group_name})
+
+
+def bind_cipher_to_group(nsip, token, group_name, cipher_name, priority):
+    """bind ssl cipher <group> -cipherName <cipher> (PUT sslcipher_individualcipher_binding)."""
+    ok, error = _put_binding(nsip, token, "sslcipher_individualcipher_binding",
+                             {"ciphergroupname": group_name, "ciphername": cipher_name, "cipherpriority": priority})
+    if ok:
+        return True, None
+    # Rueckfall (ANNAHME, nicht verifiziert): manche Versionen binden einzelne Suiten ueber sslcipher_sslciphersuite_binding.
+    ok2, _ = _put_binding(nsip, token, "sslcipher_sslciphersuite_binding",
+                          {"ciphergroupname": group_name, "ciphername": cipher_name, "cipherpriority": priority})
+    return (True, None) if ok2 else (False, error)
+
+
+def delete_ssl_cipher_group(nsip, token, group_name):
+    """rm ssl cipher <name>; schlaegt fehl, solange die Gruppe noch an einem Profil haengt."""
+    url = f"{_base_url(nsip)}/nitro/v1/config/sslcipher/{quote(group_name, safe='')}"
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('delete', url, headers=headers, cookies=cookies, verify=_verify(), timeout=15)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (DELETE sslcipher {group_name}): {type(e).__name__}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (DELETE sslcipher {group_name}): {error}")
+    return False, error
+
+
+def get_ssl_cipher_group_members(nsip, token, group_name):
+    """Cipher einer Cipher-Gruppe in Prioritaetsreihenfolge.
+    ANNAHME (nicht verifiziert): NetScaler liefert die Bindungen je nach Version/Objekt unter
+    sslcipher_individualcipher_binding, sslcipher_sslciphersuite_binding oder sslcipher_binding. Alle drei werden
+    gelesen; Namen kommen aus ciphername / cipheraliasname / ciphersuite. Rueckgabe: (namen, abgefragte_endpunkte)."""
+    found, tried = {}, []
+    for endpoint in ("sslcipher_individualcipher_binding", "sslcipher_sslciphersuite_binding", "sslcipher_binding"):
+        result = nitro_request(nsip, token, f"/nitro/v1/config/{endpoint}/{quote(group_name, safe='')}")
+        tried.append(endpoint + (": Fehler" if result is None else ""))
+        if not isinstance(result, dict):
+            continue
+        for key, value in result.items():
+            if key in ("errorcode", "message", "severity"):
+                continue
+            for b in _as_list(value):
+                if not isinstance(b, dict):
+                    continue
+                name = b.get("ciphername") or b.get("cipheraliasname") or b.get("ciphersuite")
+                if not name or name == group_name:
+                    continue
+                try:
+                    prio = int(b.get("cipherpriority"))
+                except (TypeError, ValueError):
+                    prio = 10**6
+                found.setdefault(name, prio)
+        if found:
+            break
+    return [n for n, _ in sorted(found.items(), key=lambda kv: kv[1])], tried

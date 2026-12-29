@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}{{ t('ssl.dash_title_tag') }}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/objects.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ssl.css') }}">
+{% endblock %}
+
+{% block content %}
+{% include "partials/_sidebar.html" %}
+
+<main class="main" id="top">
+    <h1 class="page-title">{{ t('ssl.dash_title') }}</h1>
+    {% include "partials/_flashes.html" %}
+
+    {% if default_state is sameas false %}
+        <p class="ssl-note ssl-warn">⚠ {{ t('ssl.default_off_title') }} – <a href="{{ url_for('ssl.objects') }}">{{ t('ssl.default_enable_button') }}</a></p>
+    {% elif default_state is none %}
+        <p class="ssl-note">{{ t('ssl.default_unknown') }}</p>
+    {% else %}
+        <p class="ssl-note ssl-note-ok">✓ {{ t('ssl.default_on') }}</p>
+    {% endif %}
+
+    <div class="kpi-row" id="ssl-kpis">
+        <a href="#" class="kpi" data-filter="profiles" data-label="{{ t('ssl.kpi_profiles') }}"><div class="kpi-value">{{ kpi.profiles }}</div><div class="kpi-label">{{ t('ssl.kpi_profiles') }}</div></a>
+        <a href="#" class="kpi" data-filter="custom" data-label="{{ t('ssl.kpi_custom') }}"><div class="kpi-value">{{ kpi.custom }}</div><div class="kpi-label">{{ t('ssl.kpi_custom') }}</div></a>
+        <a href="#" class="kpi" data-filter="backendprofiles" data-label="{{ t('ssl.kpi_backend_profiles') }}"><div class="kpi-value">{{ kpi.backend_profiles }}</div><div class="kpi-label">{{ t('ssl.kpi_backend_profiles') }}</div></a>
+        <a href="#" class="kpi" data-filter="vservers" data-label="{{ t('ssl.kpi_vservers') }}"><div class="kpi-value">{{ kpi.vservers }}</div><div class="kpi-label">{{ t('ssl.kpi_vservers') }}</div></a>
+        <a href="#" class="kpi" data-filter="vs_noprofile" data-label="{{ t('ssl.kpi_noprofile') }}"><div class="kpi-value">{{ kpi.noprofile }}</div><div class="kpi-label">{{ t('ssl.kpi_noprofile') }}</div></a>
+        <a href="#" class="kpi" data-filter="vs_legacy" data-label="{{ t('ssl.kpi_legacy') }}"><div class="kpi-value">{{ kpi.legacy }}</div><div class="kpi-label">{{ t('ssl.kpi_legacy') }}</div></a>
+        <a href="#" class="kpi" data-filter="vs_pqc" data-label="{{ t('ssl.kpi_pqc') }}"><div class="kpi-value">{{ kpi.pqc }}</div><div class="kpi-label">{{ t('ssl.kpi_pqc') }}</div></a>
+        <a href="#" class="kpi" data-filter="services" data-label="{{ t('ssl.kpi_services') }}"><div class="kpi-value">{{ kpi.services }}</div><div class="kpi-label">{{ t('ssl.kpi_services') }}</div></a>
+        <a href="#" class="kpi" data-filter="svc_noprofile" data-label="{{ t('ssl.kpi_svc_noprofile') }}"><div class="kpi-value">{{ kpi.svc_noprofile }}</div><div class="kpi-label">{{ t('ssl.kpi_svc_noprofile') }}</div></a>
+        <a href="#" class="kpi" data-filter="svc_legacy" data-label="{{ t('ssl.kpi_svc_legacy') }}"><div class="kpi-value">{{ kpi.svc_legacy }}</div><div class="kpi-label">{{ t('ssl.kpi_svc_legacy') }}</div></a>
+    </div>
+    <div class="ssl-filterbar" id="ssl-filterbar" hidden
+         data-empty="{{ t('ssl.filter_none') }}">
+        <span>{{ t('ssl.filter_active') }}: <strong id="ssl-filter-name"></strong> (<span id="ssl-filter-count"></span>)</span>
+        <button type="button" class="ssl-filter-clear" id="ssl-filter-clear">{{ t('ssl.filter_clear') }} ✕</button>
+    </div>
+
+    {% for sid, heading, plist, opened, empty in [
+        ('ssl-dash-default-profiles', t('ssl.dash_default_profiles'), default_profiles, false, t('ssl.no_profiles')),
+        ('ssl-dash-custom-profiles', t('ssl.dash_custom_profiles'), custom_profiles, true, t('ssl.no_profiles'))] %}
+    <div class="section ssl-section" id="section-{{ sid }}" data-filter-section="profiles">
+        <div class="section-header" onclick="toggleSection('{{ sid }}')">
+            <h2>{{ heading }}</h2>
+            <span class="section-toggle{% if not opened %} closed{% endif %}" id="toggle-{{ sid }}">▾</span>
+        </div>
+        <div class="section-content{% if opened %} open{% endif %}" id="content-{{ sid }}">
+            <div class="section-body">
+                {% for profile in plist %}{% include "partials/_ssl_profile_row.html" %}
+                {% else %}<p class="empty-msg">{{ empty }}</p>{% endfor %}
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+
+    <div class="section ssl-section" id="section-ssl-dash-vservers" data-filter-section="vservers">
+        <div class="section-header" onclick="toggleSection('ssl-dash-vservers')">
+            <h2>{{ t('ssl.section_vservers') }}</h2>
+            <span class="section-toggle" id="toggle-ssl-dash-vservers">▾</span>
+        </div>
+        <div class="section-content open" id="content-ssl-dash-vservers">
+            <div class="section-body">
+                {% for v in vservers %}{% with anchor = 'ssl-target-vserver-' ~ v.name, config_anchor = 'vserver-' ~ v.name, is_service = false %}{% include "partials/_ssl_target_row.html" %}{% endwith %}
+                {% else %}<p class="empty-msg">{{ t('ssl.no_vservers') }}</p>{% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="section ssl-section" id="section-ssl-dash-services" data-filter-section="services">
+        <div class="section-header" onclick="toggleSection('ssl-dash-services')">
+            <h2>{{ t('ssl.section_services') }}</h2>
+            <span class="section-toggle" id="toggle-ssl-dash-services">▾</span>
+        </div>
+        <div class="section-content open" id="content-ssl-dash-services">
+            <div class="section-body">
+                {% for v in services %}{% with anchor = 'ssl-target-' ~ v.kind ~ '-' ~ v.name, config_anchor = 'svc-' ~ v.kind ~ '-' ~ v.name, is_service = true %}{% include "partials/_ssl_target_row.html" %}{% endwith %}
+                {% else %}<p class="empty-msg">{{ t('ssl.no_services') }}</p>{% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">{{ t('footer.nitro_api') }} · {{ nsip }}</div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/ssl_dashboard.js') }}"></script>
+{% endblock %}

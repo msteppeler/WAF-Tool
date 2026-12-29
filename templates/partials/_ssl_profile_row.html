@@ -1,0 +1,39 @@
+{# SSL-Profilzeile wie im WAF/BOT-Dashboard: aufklappbar. Erwartet: profile #}
+<div class="profile-row ssl-row" id="ssl-profile-{{ profile.name }}"
+     data-tags="{{ 'custom ' if not profile.builtin }}{{ 'frontend' if profile.frontend else 'backend' }}">
+    <div class="profile-summary" onclick="toggleDetails('ssl-profile-{{ profile.name }}')">
+        <span class="profile-name">{{ profile.name }}</span>
+        <span class="profile-type">{{ t('ssl.type_frontend') if profile.frontend else t('ssl.type_backend') }}</span>
+        <span class="profile-comment">{{ profile.tls|join(', ') if profile.tls else '–' }}{% if profile.legacy %} <span class="ssl-tag ssl-tag-warn" title="{{ t('ssl.legacy_hint') }}">⚠ {{ profile.legacy|join(', ') }}</span>{% endif %}{% if profile.pqc %} <span class="ssl-tag">PQC</span>{% endif %}</span>
+        <span class="profile-comment">{% if profile.used_by %}{{ t('ssl.dash_used_by_n', n=profile.used_by) }}{% else %}<span class="ssl-none">{{ t('ssl.dash_unused') }}</span>{% endif %}</span>
+    </div>
+    <div class="profile-details" id="details-ssl-profile-{{ profile.name }}">
+        <div class="detail-row"><span class="k">{{ t('ssl.col_type') }}</span><span class="v">{{ t('ssl.type_frontend') if profile.frontend else t('ssl.type_backend') }} · {{ t('ssl.builtin') if profile.builtin else t('ssl.group_custom') }}</span></div>
+        {% if profile.comment %}<div class="detail-row"><span class="k">{{ t('ssl.dash_comment') }}</span><span class="v">{{ profile.comment }}</span></div>{% endif %}
+        <div class="detail-row"><span class="k">{{ t('ssl.col_protocols') }}</span><span class="v">{{ profile.tls|join(', ') if profile.tls else '–' }}</span></div>
+        <div class="detail-row"><span class="k">{{ t('ssl.curves') }}</span><span class="v">{{ profile.curves|join(', ') if profile.curves else '–' }}{% if profile.pqc %} <span class="ssl-tag">PQC</span>{% endif %}</span></div>
+        <div class="detail-row"><span class="k">{{ t('ssl.dash_used_by') }}</span>
+            <span>{% if profile.users %}{% for u in profile.users %}<a class="chip ssl-chip-link" href="#{{ u.anchor }}" onclick="event.preventDefault(); sslJump('{{ u.anchor }}');">{{ u.name }}</a>{% endfor %}{% else %}<span class="ssl-none">{{ t('ssl.dash_unused') }}</span>{% endif %}</span>
+        </div>
+
+        <div class="profile-subheading" onclick="toggleDetails('ssl-set-{{ profile.name }}')">
+            <span>{{ t('ssl.settings') }}</span><span class="section-toggle closed" id="arrow-ssl-set-{{ profile.name }}">▾</span>
+        </div>
+        <div class="general-settings" id="details-ssl-set-{{ profile.name }}">
+            {% for s in profile.settings %}<div class="detail-row"><span class="k">{{ s.key }}</span><span class="v">{{ s.value }}</span></div>
+            {% else %}<p class="empty-msg">–</p>{% endfor %}
+        </div>
+
+        <div class="profile-subheading" onclick="toggleDetails('ssl-ciph-{{ profile.name }}')">
+            <span>{{ t('ssl.ciphers') }} ({{ profile.cipher_count }})</span><span class="section-toggle closed" id="arrow-ssl-ciph-{{ profile.name }}">▾</span>
+        </div>
+        <div class="general-settings" id="details-ssl-ciph-{{ profile.name }}">
+            {% for c in profile.ciphers %}<div class="detail-row"><span class="k">{{ loop.index }}</span><span class="v">{{ c.name }}{% if c.group %} <span class="ssl-tag">{{ t('ssl.item_group') }}</span>{% endif %}</span></div>
+            {% else %}<p class="empty-msg">–</p>{% endfor %}
+        </div>
+
+        <div class="detail-row ssl-links">
+            <a class="profile-link" href="{{ url_for('ssl.objects') }}#ssl-card-{{ profile.name }}">{{ t('ssl.dash_open_config') }} →</a>
+        </div>
+    </div>
+</div>

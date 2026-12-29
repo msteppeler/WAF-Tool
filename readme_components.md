@@ -17,6 +17,9 @@ usage instructions ("how do I..."), see `README.md`. For deeper technical backgr
 | `snort_rule_parser.py` | Downloads and parses the free ET Open Snort/Suricata rule file and decides which rules are simple enough to translate into native NetScaler rules. Used to fill CVE gaps the Citrix signature file doesn't cover. |
 | `nvd_client.py` | Queries the NVD (National Vulnerability Database) for CVEs matching a keyword - the data source for the signature categories. |
 | `bot_routes.py` | The BOT module as a Flask blueprint (`/bot`): BOT Dashboard and Configuration pages, profile checks and their entry lists, signature assign/clone/delete/update, the temporary signature mirror for NetScalers without internet, binding and unbinding bot policies. |
+| `ssl_routes.py` | The SSL module as a Flask blueprint (`/ssl`): SSL configuration page, enabling the default profile, creating catalog cipher groups, update check, binding a profile to an SSL vServer. |
+| `ssl_updates.py` | Update check for the catalog: reads the public BSI/NIST pages and reports whether a newer edition exists (does not change the catalog). |
+| `ssl_policies.py` | The catalog of cipher-group templates (`BSI_2026`, `NIST_2026`, `KOMPATIBEL_2026`): protocols, cipher suites with NetScaler name candidates, curves, PQC hybrid group. A new year/source is a new entry here. |
 | `bot_signatures.py` | Reads the public Citrix bot signature mapping file and downloads signature files (used by the BOT freshness check and update). |
 | `firmware_match.py` | Picks the newest signature file for the firmware release of the connected NetScaler (used for WAF and BOT). |
 | `nav_counts.py` | The counters shown in the navigation for WAF and BOT (cached briefly per session). |

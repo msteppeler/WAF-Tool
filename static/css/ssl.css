@@ -1,0 +1,88 @@
+.ssl-note { font-size: 13px; color: var(--text-secondary); margin: 0 0 16px; }
+.ssl-note-ok { color: #1F6C2E; }
+.ssl-catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.ssl-catalog-card { background: var(--panel); border: 1px solid var(--border); border-radius: 4px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.ssl-catalog-head { display: flex; gap: 8px; align-items: center; }
+.ssl-facts { font-size: 12px; color: var(--text-secondary); }
+.ssl-notes { font-size: 12px; }
+.ssl-checked { font-style: italic; }
+.ssl-create-btn { align-self: flex-start; margin-top: 4px; background: var(--accent); border: 1px solid var(--accent); color: #fff; border-radius: 4px; padding: 4px 12px; font-size: 12.5px; cursor: pointer; }
+.ssl-create-btn:hover { background: var(--accent-strong); }
+.ssl-card-backend { opacity: 0.6; cursor: default; }
+.ssl-current { font-family: var(--mono); }
+.ssl-list { max-height: 260px; overflow: auto; margin: 4px 0 8px; padding-left: 20px; font-family: var(--mono); font-size: 12px; }
+.ssl-list li.ssl-unavailable { color: var(--text-secondary); text-decoration: line-through; }
+.ssl-check-row { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; margin: 8px 0; }
+.ssl-catalog-head .bot-badge { font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 10px; background: var(--success-bg); color: #1F6C2E; }
+.ssl-warn { color: #8A5A16; }
+.ssl-table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; }
+.ssl-table th { text-align: left; font-weight: 600; font-size: 12px; color: var(--text-secondary); padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.ssl-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.ssl-table tr:last-child td { border-bottom: none; }
+.ssl-table .mono { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; }
+.ssl-tag { font-size: 10.5px; padding: 1px 7px; border-radius: 10px; background: #EEF2F5; color: var(--text-secondary); }
+.ssl-tag-warn { background: var(--warning-bg); color: #8A5A16; }
+.ssl-filterbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #EEF6FC; border: 1px solid var(--accent); border-radius: 4px; padding: 8px 14px; margin: -14px 0 20px; font-size: 13px; }
+.ssl-filterbar[hidden], [data-filter-section][hidden], .ssl-table tr[hidden] { display: none; }
+.ssl-filter-clear { background: #fff; border: 1px solid var(--border); border-radius: 4px; padding: 3px 12px; cursor: pointer; font-size: 12.5px; }
+.ssl-filter-clear:hover { background: #F7F9FA; }
+.kpi.kpi-active { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(46,142,219,0.25); }
+.ssl-search { width: 100%; max-width: 320px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 4px; margin-bottom: 10px; font-size: 13px; }
+.ssl-palette-cols { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }
+@media (max-width: 900px) { .ssl-palette-cols { grid-template-columns: 1fr; } }
+.ssl-palette-h { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); margin: 0 0 6px; }
+.ssl-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 240px; overflow: auto; margin-bottom: 12px; }
+.ssl-chip { font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); cursor: grab; user-select: none; }
+.ssl-chip:hover { border-color: var(--accent); }
+.ssl-chip[hidden] { display: none; }
+.ssl-chip-weak { border-color: #D9A441; background: var(--warning-bg); }
+.ssl-chip-group { background: #EEF2F5; }
+.ssl-chip-curve { background: #EAF4EC; }
+.profile-card.drop-target { outline: 2px dashed var(--accent); }
+.ssl-form { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.ssl-field { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.ssl-field[hidden] { display: none; }
+.ssl-field input[type=text], .ssl-field input[type=number], .ssl-field select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 4px; font-size: 13px; }
+.ssl-protos { display: flex; flex-wrap: wrap; gap: 10px; }
+.ssl-item-x { margin-left: 8px; border: none; background: none; color: #B3261E; cursor: pointer; font-size: 12px; }
+
+/* Katalog-CipherGroups in der Palette, Update-Dialog */
+.ssl-chip-catalog { border-style: solid; font-weight: 600; }
+.ssl-upd-row { padding: 6px 0; border-bottom: 1px solid var(--border, #e3e8ee); }
+.ssl-upd-new { color: var(--danger); font-weight: 600; font-size: 12.5px; }
+
+/* Cipher-Gruppen-Karten, Auswahl, Profil-Einstellungen */
+.ssl-group-card { cursor: grab; }
+.ssl-group-catalog { border-left: 3px solid var(--accent); }
+.ssl-group-pick { max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; padding: 6px; margin: 6px 0; font-family: var(--mono); font-size: 11.5px; }
+.ssl-pick-row { display: block; padding: 1px 0; cursor: pointer; }
+.ssl-pick-row[hidden] { display: none; }
+.ssl-pick-weak { background: var(--warning-bg); }
+.ssl-input { width: 100%; box-sizing: border-box; margin-bottom: 6px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; }
+.ssl-settings { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; margin: 4px 0 10px; font-size: 12px; }
+.ssl-settings dt { font-family: var(--mono); color: var(--text-secondary); }
+.ssl-settings dd { margin: 0; font-family: var(--mono); }
+
+/* Modus-Auswahl beim Binden einer Gruppe */
+.ssl-mode-box { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); }
+.ssl-mode-row { display: block; padding: 2px 0; cursor: pointer; }
+
+.ssl-upd-suggest { font-family: var(--mono); font-size: 12px; margin: 4px 0; }
+
+/* SSL-Dashboard: Zeilen wie WAF-/BOT-Dashboard */
+.ssl-row[hidden], .ssl-section[hidden] { display: none !important; }
+.policy-row.ssl-row.highlight { background: #E7F1FA; }
+.ssl-target-summary { grid-template-columns: 16px 1.6fr 1fr 1.2fr auto; }
+.ssl-target-summary .policy-hits { text-align: left; }
+.ssl-none { color: var(--text-secondary); }
+.ssl-chip-link { text-decoration: none; cursor: pointer; }
+.ssl-chip-link:hover { border-color: var(--accent); }
+.ssl-links { margin-top: 10px; }
+.profile-row .general-settings { padding: 0 4px 6px; }
+@media (max-width: 860px) {
+    .ssl-target-summary { grid-template-columns: 14px 1fr; grid-template-areas: "dot name" ". hits" ". vservers" ". actions"; }
+    .ssl-target-summary .policy-actions { justify-content: flex-start; }
+}
+.ssl-target-summary .policy-hits { font-size: 12.5px; }
+.ssl-target-summary .policy-actions { font-size: 12.5px; color: var(--text-secondary); align-items: center; gap: 6px; flex-wrap: wrap; }
+.ssl-target-summary .profile-link { font-size: 13px; }

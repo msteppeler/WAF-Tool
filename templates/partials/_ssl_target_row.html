@@ -1,0 +1,25 @@
+{# vServer-/Service-Zeile wie die WAF-Policy-Zeile. Erwartet: v, anchor, config_anchor, is_service #}
+<div class="policy-row ssl-row {% if v.state == 'UP' %}enabled{% else %}disabled{% endif %}" id="{{ anchor }}"
+     data-tags="{{ 'noprofile ' if not v.sslprofile }}{{ 'legacy ' if v.legacy }}{{ 'pqc' if v.pqc }}">
+    <div class="policy-summary ssl-target-summary" onclick="toggleDetails('{{ anchor }}')">
+        <span class="status-dot {% if v.state == 'UP' %}enabled{% else %}disabled{% endif %}" title="{{ v.state or '?' }}"></span>
+        <span class="policy-name">{{ v.name }}</span>
+        <span class="policy-hits">{% if is_service %}{{ t('ssl.kind_service') if v.kind == 'service' else t('ssl.kind_servicegroup') }}{% else %}{{ 'LB' if v.type == 'lb' else 'CS' }}{% endif %} · {{ v.servicetype }}</span>
+        <span class="policy-vservers">
+            {% if v.sslprofile %}<a class="profile-link" href="#ssl-profile-{{ v.sslprofile }}" onclick="event.stopPropagation(); event.preventDefault(); sslJump('ssl-profile-{{ v.sslprofile }}');">{{ v.sslprofile }}</a>
+            {% else %}<span class="none">{{ t('ssl.no_profile') }}</span>{% endif %}
+        </span>
+        <span class="policy-actions">{{ v.tls|join(', ') if v.tls else '–' }}{% if v.legacy %} <span class="ssl-tag ssl-tag-warn" title="{{ t('ssl.legacy_hint') }}">⚠ {{ v.legacy|join(', ') }}</span>{% endif %}{% if v.pqc %} <span class="ssl-tag">PQC</span>{% endif %}</span>
+    </div>
+    <div class="policy-details" id="details-{{ anchor }}">
+        <div class="detail-row"><span class="k">{{ t('ssl.col_type') }}</span><span class="v">{% if is_service %}{{ t('ssl.kind_service') if v.kind == 'service' else t('ssl.kind_servicegroup') }}{% else %}{{ 'LB' if v.type == 'lb' else 'CS' }}{% endif %} · {{ v.servicetype }}</span></div>
+        {% if v.ip %}<div class="detail-row"><span class="k">IP : Port</span><span class="v">{{ v.ip }}{% if v.port %} : {{ v.port }}{% endif %}</span></div>{% endif %}
+        <div class="detail-row"><span class="k">{{ t('ssl.dash_state') }}</span><span class="v">{{ v.state or '?' }}</span></div>
+        <div class="detail-row"><span class="k">{{ t('ssl.profile_label') }}</span>
+            {% if v.sslprofile %}<a class="v profile-link" href="#ssl-profile-{{ v.sslprofile }}" onclick="event.preventDefault(); sslJump('ssl-profile-{{ v.sslprofile }}');">{{ v.sslprofile }}</a>
+            {% else %}<span class="v" style="color:var(--danger);">{{ t('ssl.no_profile') }}</span>{% endif %}</div>
+        <div class="detail-row"><span class="k">{{ t('ssl.col_protocols') }}</span><span class="v">{{ v.tls|join(', ') if v.tls else '–' }}</span></div>
+        {% if not is_service %}<div class="detail-row"><span class="k">PQC</span><span class="v">{{ '✓' if v.pqc else '–' }}</span></div>{% endif %}
+        <div class="detail-row ssl-links"><a class="profile-link" href="{{ url_for('ssl.objects') }}#{{ config_anchor }}">{{ t('ssl.dash_open_config') }} →</a></div>
+    </div>
+</div>

@@ -20,8 +20,8 @@ The tool runs on a computer or server of its own and talks to the NetScaler thro
 
 **What the tool is not**
 
-- Not a replacement for the NetScaler GUI: it covers WAF and BOT, not the whole configuration.
-- No user management of its own: anyone who can open the page can sign in with their own NetScaler credentials. Restrict network access accordingly (see section 9).
+- Not a replacement for the NetScaler GUI: it covers WAF, BOT and SSL profiles, not the whole configuration.
+- No user management of its own: anyone who can open the page can sign in with their own NetScaler credentials. Restrict network access accordingly (see section 10).
 
 **Read this first:** The tool is free and provided "as is", without warranty or support. It changes your NetScaler. Try it on a test system first and back up the NetScaler configuration beforehand.
 
@@ -184,7 +184,7 @@ export NETSCALER_CA_BUNDLE=/path/to/ns-ca.pem
 
 Windows PowerShell: `$env:NETSCALER_CA_BUNDLE="C:\certs\ns-ca.pem"`
 
-These variables apply only to the current terminal. All available settings are listed in section 9.
+These variables apply only to the current terminal. All available settings are listed in section 10.
 
 ### Step 6: Start
 
@@ -199,7 +199,7 @@ Choose one variant. For a first try, take the first.
 
 Important:
 
-- To reach the tool from other computers, append `--host 0.0.0.0` in variant A, set `HOST=0.0.0.0` in B and use `--bind 0.0.0.0:8000` in C. The tool speaks plain HTTP only. Note the security remarks in section 9.
+- To reach the tool from other computers, append `--host 0.0.0.0` in variant A, set `HOST=0.0.0.0` in B and use `--bind 0.0.0.0:8000` in C. The tool speaks plain HTTP only. Note the security remarks in section 10.
 - With gunicorn **always use exactly one worker** (`--workers 1`). The logins live in the memory of this one process.
 - In variant B never set `FLASK_DEBUG=1` together with `HOST=0.0.0.0`. Debug mode allows code execution in the browser.
 
@@ -372,6 +372,7 @@ At the top there is the navigation with three areas:
 | --- | --- |
 | **WAF** | Dashboard (viewing and the switches of the checks) and Configuration (linking by drag & drop) |
 | **BOT** | The same for Bot Management |
+| **SSL** | Create SSL profiles (BSI, NIST, Compatible) and bind them to vServers |
 | **Logging** | Live log of WAF and BOT together |
 
 The counters in the navigation apply to both modules.
@@ -509,7 +510,68 @@ Bot entries appear on the Logging page with the badge **BOT**. With the "Blocked
 
 The field names of the bot profiles, the cloning of signatures, the update through the tool's own download server and the removal (unbind) were not verified on a real NetScaler. If you try any of it for the first time, do so in a test environment. The NetScaler's error text is shown unchanged if it rejects an action.
 
-## 9. Good to know: security and settings
+## 9. Operation: SSL
+
+The page **SSL > Configuration** sets up SSL profiles for the front end of the NetScaler. It works like the WAF configuration: profiles are cards, vServers are the targets you drag them onto.
+
+### 9.0 Dashboard
+
+**SSL > Dashboard** shows key figures (profiles, SSL vServers, vServers without profile, with TLS 1.0/1.1 enabled, with PQC), the profiles (split into default and custom profiles), the SSL vServers and the SSL services. As on the WAF and BOT dashboards, rows expand: a profile shows type, protocols, curves, settings, cipher suites and the targets that use it; vServers and services show state, IP/port and profile. Names are links: from a profile to its vServers/services and back, and **Open in configuration** jumps to the matching place on the configuration page. Legacy protocols are marked in yellow. Clicking a key figure filters the page to the matching rows. **Clear filter** (or clicking the key figure again, or the Esc key) shows everything again.
+
+### 9.1 Enable the default profile
+
+If the SSL default profile is not enabled on the NetScaler, the page shows a notice at the top with the button **Enable default profile**. Note: this **cannot be undone** (neither in the GUI nor via CLI). All SSL vServers and services get the default profiles, and custom backend settings may be lost. Back up `ns.conf` first. The dialog requires a checkbox for that. Afterwards the tool saves the configuration automatically.
+
+### 9.2 New cipher groups: BSI, NIST, Compatible
+
+The area **New cipher groups** offers three templates. The name follows the scheme `<source>_<year>`:
+
+| Cipher group | Content |
+| --- | --- |
+| `BSI_2026` | After BSI TR-02102-2: TLS 1.2 and 1.3 only, forward secrecy only, AES-GCM/ChaCha20 |
+| `NIST_2026` | After NIST SP 800-52 Rev. 2: TLS 1.2 and 1.3, AES-GCM only (no ChaCha20) |
+| `KOMPATIBEL_2026` | Broader choice for older clients: additionally ChaCha20 and CBC-SHA2, no TLS 1.0/1.1 |
+
+**Details** shows the cipher suites in their order. Struck-through suites (for example the CCM suites that BSI also lists) are not offered by the NetScaler. **Create cipher group + profiles** creates the **cipher group** plus a **front-end** and a **back-end profile** (`<name>_FRONTEND` / `<name>_BACKEND`, for example `BSI_2026_FRONTEND`). The group is bound to both profiles, and the front-end profile also gets the recommended curves (including PQC `X25519_MLKEM768`, TLS 1.3 only). The dialog shows the recommended settings beforehand: TLS 1.2 and 1.3 on, SSL 3.0/TLS 1.0/1.1 off, deny client-initiated renegotiation (front end) or insecure renegotiation (back end), session reuse on with a 300 s timeout; **HSTS** is on in the front-end profile (`max-age` 31536000 = 1 year, without `includeSubDomains`/`preload`; this is a practical recommendation, not a BSI requirement – first check that all services behind the vServer will keep serving HTTPS). SNI stays off (depends on the vServer). Also set: front end `ersa` off, `strictsigdigestcheck` on, `dhekeyexchangewithpsk` NO; back end `strictsigdigestcheck` on. Deliberately not set: `includeSubDomains`/`preload`, `serverauth` (needs a CA binding on the back end), `clientauth`, `ocspstapling` (needs an OCSP responder). If the appliance rejects an extra field it is named in the message and skipped. **Nothing is bound to a vServer or service.** Existing profiles with the same name are never changed. Whatever the appliance rejects is skipped and listed in the message. An existing group is never overwritten. Use the **Delete** link on the card to remove it again (only while no profile uses it), for example to recreate it after a catalog update.
+
+The created groups appear as cards in the area **Cipher groups** (below "Ciphers and curves", catalog groups with a coloured edge) and are dragged onto a custom profile (see 9.3a). **Details** shows the group's ciphers, **Delete** removes a group that is not predefined. **Add group** defines your own group: enter a name and tick ciphers (the order of selection is the priority; a search box filters the list). It can also be bound to profiles by drag and drop. Curves and PQC (`X25519_MLKEM768`, effective with TLS 1.3 only) belong to the profile and also come from the palette.
+
+**Update:** The **Update** button looks at the public BSI and NIST pages for a newer edition than the one the catalog is based on (BSI TR-02102-2 2026-01, NIST SP 800-52 Rev. 2). It reports "no newer edition", "new edition found", "under revision" or "source not reachable". It does **not** change the catalog and does not read cipher lists from the PDFs. On "new edition" you review the document and add a new entry to the catalog (`ssl_policies.py`). The dialog suggests a name, for example `BSI_2027`. **Naming rule:** `<source>_<year of the edition>`. If we correct an entry within the same edition (cipher name, order), a new entry `<source>_<year>_r2` (`_r3` …) is created; the card shows the catalog revision. An existing group is never overwritten. To switch over, create the new group and swap it on the profile by drag and drop with "Replace" (9.3a). The tool needs internet access to bsi.bund.de and csrc.nist.gov for this.
+
+> **Note on the settings:** BSI and NIST name topics (protocols, renegotiation, session reuse), not ready-made NetScaler parameters. The values are my translation and have not been verified on an appliance. Adjust them in the profile details or the GUI if needed.
+
+> **Important:** The lists are derived from public summaries. The original BSI PDF could not be retrieved when this was written. Compare them with the original documents before production use.
+
+### 9.3 Bind a profile to a vServer
+
+**Existing SSL profiles** lists all profiles on the appliance. Drag a front-end profile onto an SSL vServer (LB or CS) in the list below. The dialog shows profile and vServer and warns if the vServer already uses another profile (it will be replaced). New connections use the profile immediately. Clients that only support older methods can then no longer connect, so try it on a test vServer first.
+
+### 9.3a Create custom profiles and bind ciphers
+
+1. In the area **Existing SSL profiles** click **Create custom profile**. Choose name, type (front end or back end) and settings: protocols, deny renegotiation, session reuse and timeout, and for front end also SNI and HSTS. A warning appears for SSL 3.0, TLS 1.0 and TLS 1.1. The option "Remove the default assignment" is on by default, so the profile starts empty.
+2. The area **Ciphers, groups and curves** lists all individual ciphers of the appliance, the cipher groups (including `BSI_2026` & co. from 9.2) and the curves (search box on top). Entries marked yellow are considered outdated. Drag an entry onto your profile's card and confirm. It is appended to the end of the priority list, so the order of binding is the priority. Curves exist for front-end profiles only. **For a cipher group**, the tool asks if the profile already has entries: **Append at the end** (default, the group gets the next priority after the existing ones) or **Replace** (the group is bound first, then the old entries are unbound; if the profile is already bound to vServers/services, the new selection applies immediately).
+3. **Details** on the profile card shows the profile's settings (protocols, renegotiation, session parameters, SNI, HSTS etc., as far as the NetScaler returns them) and the bound entries. Use ✕ to unbind an entry. Use the **Delete** link on the card to remove the profile (only while it is not bound anywhere).
+4. Then drag the profile onto a vServer (front end) or service (back end). A profile without ciphers cannot be bound because no handshake would be possible.
+
+**Custom cipher groups:** Use **+ Add group** to pick ciphers and give a name. If not a single cipher can be bound, the empty group is removed again and the NetScaler's reply is shown in the message. To add another single cipher, drag it from the list onto the card of your **own** group and confirm; it is appended at the end. Predefined and catalog groups cannot be changed this way.
+
+Built-in default profiles are read-only. If the appliance cannot return its cipher list, the page shows the catalog ciphers instead and says so.
+
+### 9.4 Back-end profiles for services
+
+Profiles are shown in two separate areas: **SSL profiles – front end** and **SSL profiles – back end**. The button for creating a custom profile is in both areas and presets the type.
+
+Create back-end profiles (connection from the NetScaler to the server) as a custom profile of type **Back End** (9.3a) and fill them with cipher groups or ciphers. The catalog groups from 9.2 work for front end and back end. Curves and PQC exist for front-end profiles only. Drag the profile onto a service or service group in the area **SSL services (back end)**. Front-end profiles cannot be dropped there, and back-end profiles cannot be dropped on vServers. If the server does not support the ciphers, the handshake fails, so try a test service first.
+
+### 9.5 Remove a profile from a vServer or service
+
+Each vServer and service row can be expanded. If a profile that is not built-in is bound there, a **Remove** button appears. It unbinds the profile. With the default profile enabled the vServer then uses `ns_default_ssl_profile_frontend` again (a service uses `ns_default_ssl_profile_backend`), otherwise it has no profile. The profile itself is kept.
+
+### Note on verification (SSL)
+
+The NITRO object and field names, the cipher names (they differ by NetScaler version and platform), the name of the PQC group and enabling the default profile have not been verified on a real NetScaler. Test in a test environment.
+
+## 10. Good to know: security and settings
 
 ### Security at a glance
 
@@ -551,7 +613,7 @@ Enter the 64 characters unchanged after `SECRET_KEY=`. If the value changes late
 - To remove everything safely (Docker): `docker compose down -v` also deletes the volume and with it the local database. Everything the tool created on the NetScaler stays there.
 - The tool runs with **one** worker; this is intentional. Do not raise this number.
 
-## 10. Troubleshooting and glossary
+## 11. Troubleshooting and glossary
 
 ### Troubleshooting
 

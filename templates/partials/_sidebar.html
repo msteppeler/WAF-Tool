@@ -10,7 +10,9 @@
         </div>
     </div>
 
-    <div class="nav-label">WAF</div>
+    <div class="nav-section" data-nav="waf">
+        <button type="button" class="nav-label nav-label-toggle" aria-expanded="true" onclick="toggleNavSection('waf')">WAF <span class="nav-caret">▾</span></button>
+        <div class="nav-section-body{% if active_page in ('dashboard','objects') %} force-open{% endif %}">
     <ul class="nav-list">
         <li class="nav-group">
             <a href="{{ url_for('dashboard') }}#top" class="nav-main {% if active_page == 'dashboard' %}active{% endif %}">{{ t('sidebar.dashboard') }}</a>
@@ -24,8 +26,12 @@
             <a href="{{ url_for('objects') }}" class="nav-main {% if active_page == 'objects' %}active{% endif %}">{{ t('sidebar.configuration') }}</a>
         </li>
     </ul>
+        </div>
+    </div>
 
-    <div class="nav-label">BOT</div>
+    <div class="nav-section" data-nav="bot">
+        <button type="button" class="nav-label nav-label-toggle" aria-expanded="true" onclick="toggleNavSection('bot')">BOT <span class="nav-caret">▾</span></button>
+        <div class="nav-section-body{% if active_page in ('bot_dashboard','bot_objects') %} force-open{% endif %}">
     <ul class="nav-list">
         <li class="nav-group">
             <a href="{{ url_for('bot.dashboard') }}#top" class="nav-main {% if active_page == 'bot_dashboard' %}active{% endif %}">{{ t('sidebar.dashboard') }}</a>
@@ -39,6 +45,28 @@
             <a href="{{ url_for('bot.objects') }}" class="nav-main {% if active_page == 'bot_objects' %}active{% endif %}">{{ t('sidebar.configuration') }}</a>
         </li>
     </ul>
+        </div>
+    </div>
+
+    <div class="nav-section" data-nav="ssl">
+        <button type="button" class="nav-label nav-label-toggle" aria-expanded="true" onclick="toggleNavSection('ssl')">SSL <span class="nav-caret">▾</span></button>
+        <div class="nav-section-body{% if active_page in ('ssl_dashboard','ssl_objects') %} force-open{% endif %}">
+    <ul class="nav-list">
+        <li class="nav-group">
+            <a href="{{ url_for('ssl.dashboard') }}#top" class="nav-main {% if active_page == 'ssl_dashboard' %}active{% endif %}">{{ t('sidebar.dashboard') }}</a>
+            <ul class="nav-sublist">
+                <li><a href="{{ url_for('ssl.dashboard') }}#section-ssl-dash-default-profiles"><span>{{ t('sidebar.default_profiles') }}</span></a></li>
+                <li><a href="{{ url_for('ssl.dashboard') }}#section-ssl-dash-custom-profiles"><span>{{ t('sidebar.custom_profiles') }}</span></a></li>
+                <li><a href="{{ url_for('ssl.dashboard') }}#section-ssl-dash-vservers"><span>{{ t('ssl.section_vservers') }}</span></a></li>
+                <li><a href="{{ url_for('ssl.dashboard') }}#section-ssl-dash-services"><span>{{ t('ssl.section_services') }}</span></a></li>
+            </ul>
+        </li>
+        <li class="nav-group">
+            <a href="{{ url_for('ssl.objects') }}" class="nav-main {% if active_page == 'ssl_objects' %}active{% endif %}">{{ t('sidebar.configuration') }}</a>
+        </li>
+    </ul>
+        </div>
+    </div>
 
     <ul class="nav-list">
         <li class="nav-group">
@@ -53,6 +81,27 @@
         </div>
         <div class="conn-user">{{ t('sidebar.logged_in_as') }} <strong>{{ username }}</strong></div>
         {% if ns_version %}<div class="conn-version">{{ t('sidebar.ns_version') }}: {{ ns_version }}</div>{% endif %}
+        {% if ns_role %}<div class="conn-version conn-role">{{ t('sidebar.ns_role') }}: <strong>{% if ns_role in ('standalone', 'primary', 'secondary') %}{{ t('sidebar.role_' ~ ns_role) }}{% else %}{{ ns_role|capitalize }}{% endif %}</strong></div>{% endif %}
         <a href="{{ url_for('logout') }}" class="logout-link">{{ t('sidebar.logout') }}</a>
     </div>
 </nav>
+<script>
+function toggleNavSection(key) {
+    var sec = document.querySelector('.nav-section[data-nav="' + key + '"]');
+    if (!sec) return;
+    var closed = sec.classList.toggle('collapsed');
+    sec.querySelector('.nav-label-toggle').setAttribute('aria-expanded', closed ? 'false' : 'true');
+    try { localStorage.setItem('nav-' + key, closed ? 'closed' : 'open'); } catch (e) {}
+}
+(function () {
+    document.querySelectorAll('.nav-section').forEach(function (sec) {
+        var stored = null;
+        try { stored = localStorage.getItem('nav-' + sec.dataset.nav); } catch (e) {}
+        var active = sec.querySelector('.force-open');
+        if (stored === 'closed' && !active) {
+            sec.classList.add('collapsed');
+            sec.querySelector('.nav-label-toggle').setAttribute('aria-expanded', 'false');
+        }
+    });
+})();
+</script>

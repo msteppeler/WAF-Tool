@@ -1,0 +1,236 @@
+{% extends "base.html" %}
+{% block title %}{{ t('ssl.title_tag') }}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/analysis.css') }}"><!-- Dialog-Stil (sql-dialog-*) -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/objects.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/ssl.css') }}">
+{% endblock %}
+
+{% block content %}
+{% include "partials/_sidebar.html" %}
+
+<main class="main" id="top">
+    <h1 class="page-title">{{ t('ssl.config_title') }}</h1>
+    <p class="objects-intro">{{ t('ssl.config_intro') }}</p>
+
+    {% include "partials/_flashes.html" %}
+
+    {% if default_state is sameas false %}
+    <div class="cef-banner" id="ssl-default-banner">
+        <div class="cef-banner-text">
+            <strong>{{ t('ssl.default_off_title') }}</strong>
+            <span>{{ t('ssl.default_off_text') }}</span>
+        </div>
+        <button type="button" class="cef-banner-button" onclick="openSslDefaultDialog()">{{ t('ssl.default_enable_button') }}</button>
+    </div>
+    {% elif default_state is none %}
+    <p class="ssl-note">{{ t('ssl.default_unknown') }}</p>
+    {% else %}
+    <p class="ssl-note ssl-note-ok">✓ {{ t('ssl.default_on') }}</p>
+    {% endif %}
+
+    <div class="section" id="section-ssl-catalog">
+        <div class="section-header" onclick="toggleSection('ssl-catalog')">
+            <h2>{{ t('ssl.section_catalog') }}</h2>
+            <span class="section-toggle" id="toggle-ssl-catalog">▾</span>
+        </div>
+        <div class="section-content open" id="content-ssl-catalog">
+            <div class="section-body">
+                <p class="objects-intro" style="margin-top:0;">{{ t('ssl.catalog_intro') }}</p>
+                <button type="button" class="ssl-create-btn" onclick="checkSslUpdates(this)" style="margin-bottom:10px;">{{ t('ssl.update_btn') }}</button>
+                <div class="ssl-catalog-grid">
+                    {% for c in catalog %}
+                    <div class="ssl-catalog-card" data-catalog-name="{{ c.name }}">
+                        <div class="ssl-catalog-head"><span class="profile-card-name">{{ c.name }}</span>
+                            {% if c.exists %}<span class="bot-badge">{{ t('ssl.exists') }}</span>{% endif %}</div>
+                        <div class="profile-card-comment" style="white-space:normal;">{{ c.reference }}</div>
+                        <div class="ssl-facts">{{ t('ssl.suites_count', count=c.suite_count) }} · {{ c.protocols|map('upper')|join(', ') }}</div>
+                        <div class="ssl-facts">{{ t('ssl.curves') }}: {{ c.curves|join(', ') }}</div>
+                        <div class="ssl-notes">{{ c.notes }}</div>
+                        <div class="ssl-facts ssl-checked">{{ t('ssl.checked', date=c.checked) }} · {{ t('ssl.revision', n=c.revision) }}</div>
+                        <button type="button" class="category-details-link" onclick="openSslCatalogDialog('{{ c.name }}')">{{ t('ssl.details') }}</button>
+                        {% if c.exists %}<button type="button" class="category-delete-link" onclick="openSslCipherGroupDeleteDialog('{{ c.name }}')">{{ t('ssl.delete_link') }}</button>
+                        {% else %}<button type="button" class="ssl-create-btn" onclick="openSslCreateDialog('{{ c.name }}')">{{ t('ssl.create') }}</button>{% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="section" id="section-ssl-palette">
+        <div class="section-header" onclick="toggleSection('ssl-palette')">
+            <h2>{{ t('ssl.palette_title') }}</h2>
+            <span class="section-toggle" id="toggle-ssl-palette">▾</span>
+        </div>
+        <div class="section-content open" id="content-ssl-palette">
+            <div class="section-body">
+                <p class="objects-intro" style="margin-top:0;">{{ t('ssl.palette_intro') }}</p>
+                {% if palette.source == 'catalog' %}<p class="ssl-note ssl-warn">⚠ {{ t('ssl.palette_catalog_source') }}</p>{% endif %}
+                <input type="search" id="ssl-palette-search" class="ssl-search" placeholder="{{ t('ssl.palette_search') }}" autocomplete="off">
+                <div class="ssl-palette-cols">
+                    <div><h3 class="ssl-palette-h">{{ t('ssl.palette_ciphers') }} ({{ palette.ciphers|length }})</h3>
+                        <div class="ssl-chips">{% for c in palette.ciphers %}<span class="ssl-chip{% if c.weak %} ssl-chip-weak{% endif %}" draggable="true" data-item-type="cipher" data-item-name="{{ c.name }}" title="{{ (t('ssl.palette_weak') + ' ' if c.weak) }}{{ c.description }}">{{ c.name }}</span>{% endfor %}</div></div>
+                    <div><h3 class="ssl-palette-h">{{ t('ssl.palette_curves') }}</h3>
+                        <div class="ssl-chips">{% for c in palette.curves %}<span class="ssl-chip ssl-chip-curve" draggable="true" data-item-type="curve" data-item-name="{{ c }}">{{ c }}</span>{% endfor %}</div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="section" id="section-ssl-groups">
+        <div class="section-header" onclick="toggleSection('ssl-groups')">
+            <h2>{{ t('ssl.groups_title') }}</h2>
+            <span class="section-toggle" id="toggle-ssl-groups">▾</span>
+        </div>
+        <div class="section-content open" id="content-ssl-groups">
+            <div class="section-body">
+                <p class="objects-intro" style="margin-top:0;">{{ t('ssl.groups_intro') }}</p>
+                <button type="button" class="ssl-create-btn" onclick="openSslGroupDialog()" style="margin-bottom:10px;">+ {{ t('ssl.group_add') }}</button>
+                <div class="profile-card-grid" id="ssl-group-grid">
+                    {% for g in palette.groups %}
+                    <div class="profile-card ssl-group-card{% if g in catalog_names %} ssl-group-catalog{% endif %}" draggable="true" data-item-type="group" data-item-name="{{ g }}"{% if g not in catalog_names and g not in predefined_groups %} data-group-editable="1"{% endif %}>
+                        <span class="profile-card-name">{{ g }}</span>
+                        <span class="profile-card-comment">{% if g in catalog_names %}{{ t('ssl.group_catalog') }}{% elif g in predefined_groups %}{{ t('ssl.group_builtin') }}{% else %}{{ t('ssl.group_custom') }}{% endif %}</span>
+                        <button type="button" class="category-details-link" onclick="event.stopPropagation(); openSslGroupDetailsDialog('{{ g }}')">{{ t('ssl.details') }}</button>
+                        {% if g not in predefined_groups %}<button type="button" class="category-delete-link" onclick="event.stopPropagation(); openSslCipherGroupDeleteDialog('{{ g }}')">{{ t('ssl.delete_link') }}</button>{% endif %}
+                    </div>
+                    {% else %}<p class="empty-msg">–</p>{% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% for kind in ['frontend', 'backend'] %}
+    {% set sid = 'ssl-profiles-fe' if kind == 'frontend' else 'ssl-profiles-be' %}
+    <div class="section" id="section-{{ sid }}">
+        <div class="section-header" onclick="toggleSection('{{ sid }}')">
+            <h2>{{ t('ssl.section_profiles_fe') if kind == 'frontend' else t('ssl.section_profiles_be') }}</h2>
+            <span class="section-toggle" id="toggle-{{ sid }}">▾</span>
+        </div>
+        <div class="section-content open" id="content-{{ sid }}">
+            <div class="section-body">
+                <p class="objects-intro" style="margin-top:0;">{{ t('ssl.profiles_intro_fe') if kind == 'frontend' else t('ssl.profiles_intro_be') }}</p>
+                <button type="button" class="ssl-create-btn" onclick="openSslCustomDialog('{{ kind }}')" style="margin-bottom:10px;">+ {{ t('ssl.custom_btn') }}</button>
+                <div class="profile-card-grid">
+                    {% for p in profiles if p.kind == kind %}
+                        <div class="profile-card" id="ssl-card-{{ p.name }}" draggable="true" data-profile-name="{{ p.name }}" data-profile-kind="{{ p.kind }}" data-editable="{{ '0' if p.builtin else '1' }}">
+                            <span class="profile-card-name">{{ p.name }}</span>
+                            {% if p.builtin %}<span class="profile-card-comment">{{ t('ssl.builtin') }}</span>{% endif %}
+                            {% if p.tls %}<span class="profile-card-comment">{{ p.tls|join(', ') }}</span>{% endif %}
+                            <button type="button" class="category-details-link"
+                                    onclick="event.stopPropagation(); openSslProfileDialog('{{ p.name }}')">{{ t('ssl.details') }}</button>
+                            {% if not p.builtin %}<button type="button" class="category-delete-link"
+                                    onclick="event.stopPropagation(); openSslDeleteDialog('{{ p.name }}')">{{ t('ssl.delete_link') }}</button>{% endif %}
+                        </div>
+                    {% else %}
+                        <p class="empty-msg">{{ t('ssl.no_profiles') }}</p>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+
+    <div class="section" id="section-ssl-vservers">
+        <div class="section-header" onclick="toggleSection('ssl-vservers')">
+            <h2>{{ t('ssl.section_vservers') }}</h2>
+            <span class="section-toggle" id="toggle-ssl-vservers">▾</span>
+        </div>
+        <div class="section-content open" id="content-ssl-vservers">
+            <div class="section-body">
+                {% for v in vservers %}
+                <div class="vserver-row {% if v.state == 'UP' %}enabled{% elif v.state %}disabled{% endif %}" id="vserver-{{ v.name }}"
+                     data-vserver-name="{{ v.name }}" data-vserver-type="{{ v.type }}" data-target-type="vserver" data-target-name="{{ v.name }}" data-accepts="frontend" data-current-profile="{{ v.sslprofile or '' }}">
+                    <div class="vserver-summary" onclick="toggleDetails(this.parentNode.id)">
+                        <span class="status-dot {% if v.state == 'UP' %}enabled{% elif v.state %}disabled{% endif %}" title="{{ v.state or '?' }}"></span>
+                        <span class="vserver-name">{{ v.name }}</span>
+                        <span class="vserver-type-badge vserver-type-{{ v.type }}">{{ 'LB' if v.type == 'lb' else 'CS' }}</span>
+                        <span class="vserver-address">{% if v.ip %}{{ v.ip }}{% if v.port %}:{{ v.port }}{% endif %}{% endif %}
+                            <span class="vserver-servicetype">{{ v.servicetype }}</span></span>
+                        <span class="vserver-policy-count">
+                            {% if v.sslprofile %}{{ t('ssl.profile_label') }}: <strong class="ssl-current">{{ v.sslprofile }}</strong>
+                            {% else %}<span class="none">{{ t('ssl.no_profile') }}</span>{% endif %}
+                        </span>
+                    </div>
+                    <div class="vserver-details" id="details-vserver-{{ v.name }}">
+                        {% if v.sslprofile %}
+                        <div class="vserver-policy-item">
+                            <span class="vp-name">{{ v.sslprofile }}</span>
+                            <span class="vp-profile"><span class="v">{{ v.tls|join(', ') if v.tls else '–' }}</span></span>
+                            {% if v.builtin %}<span class="profile-card-comment">{{ t('ssl.builtin') }}</span>
+                            {% else %}<button type="button" class="vp-unbind" title="{{ t('ssl.remove_title') }}"
+                                    onclick="event.stopPropagation(); openSslUnbindDialog(this.closest('.vserver-row'))">{{ t('ssl.remove') }}</button>{% endif %}
+                        </div>
+                        {% else %}<p class="empty-msg">{{ t('ssl.no_profile_bound') }}</p>{% endif %}
+                    </div>
+                </div>
+                {% else %}
+                <p class="empty-msg">{{ t('ssl.no_vservers') }}</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="section" id="section-ssl-services">
+        <div class="section-header" onclick="toggleSection('ssl-services')">
+            <h2>{{ t('ssl.section_services') }}</h2>
+            <span class="section-toggle" id="toggle-ssl-services">▾</span>
+        </div>
+        <div class="section-content open" id="content-ssl-services">
+            <div class="section-body">
+                <p class="objects-intro" style="margin-top:0;">{{ t('ssl.services_intro') }}</p>
+                {% for v in services %}
+                <div class="vserver-row {% if v.state == 'UP' %}enabled{% elif v.state %}disabled{% endif %}" id="svc-{{ v.kind }}-{{ v.name }}"
+                     data-vserver-name="{{ v.name }}" data-vserver-type="{{ v.kind }}" data-target-type="{{ v.kind }}" data-target-name="{{ v.name }}" data-accepts="backend" data-current-profile="{{ v.sslprofile or '' }}">
+                    <div class="vserver-summary" onclick="toggleDetails(this.parentNode.id)">
+                        <span class="status-dot {% if v.state == 'UP' %}enabled{% elif v.state %}disabled{% endif %}" title="{{ v.state or '?' }}"></span>
+                        <span class="vserver-name">{{ v.name }}</span>
+                        <span class="vserver-type-badge vserver-type-cs" style="background:#16A085;">{{ 'SVC' if v.kind == 'service' else 'SG' }}</span>
+                        <span class="vserver-address">{% if v.ip %}{{ v.ip }}{% if v.port %}:{{ v.port }}{% endif %}{% endif %}
+                            <span class="vserver-servicetype">{{ v.servicetype }}</span></span>
+                        <span class="vserver-policy-count">
+                            {% if v.sslprofile %}{{ t('ssl.profile_label') }}: <strong class="ssl-current">{{ v.sslprofile }}</strong>
+                            {% else %}<span class="none">{{ t('ssl.no_profile') }}</span>{% endif %}
+                        </span>
+                    </div>
+                    <div class="vserver-details" id="details-svc-{{ v.kind }}-{{ v.name }}">
+                        {% if v.sslprofile %}
+                        <div class="vserver-policy-item">
+                            <span class="vp-name">{{ v.sslprofile }}</span>
+                            <span class="vp-profile"><span class="v">{{ v.tls|join(', ') if v.tls else '–' }}</span></span>
+                            {% if v.builtin %}<span class="profile-card-comment">{{ t('ssl.builtin') }}</span>
+                            {% else %}<button type="button" class="vp-unbind" title="{{ t('ssl.remove_title_service') }}"
+                                    onclick="event.stopPropagation(); openSslUnbindDialog(this.closest('.vserver-row'))">{{ t('ssl.remove') }}</button>{% endif %}
+                        </div>
+                        {% else %}<p class="empty-msg">{{ t('ssl.no_profile_bound_service') }}</p>{% endif %}
+                    </div>
+                </div>
+                {% else %}
+                <p class="empty-msg">{{ t('ssl.no_services') }}</p>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">{{ t('footer.nitro_api') }} · {{ nsip }}</div>
+</main>
+<script type="application/json" id="ssl-i18n">{{ {
+    'cancel': t('ssl.cancel'), 'session_expired': t('ssl.session_expired'), 'network_error': t('ssl.network_error'),
+    'default_title': t('ssl.default_dialog_title'), 'default_text': t('ssl.default_dialog_text'),
+    'default_backup': t('ssl.default_backup_check'), 'default_submit': t('ssl.default_enable_button'),
+    'group_add': t('ssl.group_add'), 'mode_title': t('ssl.mode_title'), 'upd_suggest': t('ssl.upd_suggest'), 'group_add_only_cipher': t('ssl.group_add_only_cipher'), 'group_add_title': t('ssl.group_add_title'), 'group_add_text': t('ssl.group_add_text'), 'group_add_submit': t('ssl.group_add_submit'), 'group': t('ssl.item_group'), 'bundle_profile': t('ssl.bundle_profile'), 'group_members_empty': t('ssl.group_members_empty'), 'upd_suggest_exists': t('ssl.upd_suggest_exists'), 'mode_append': t('ssl.mode_append'), 'mode_replace': t('ssl.mode_replace'), 'mode_replace_warn': t('ssl.mode_replace_warn'), 'palette_search': t('ssl.palette_search'), 'group_name': t('ssl.group_name'), 'group_pick': t('ssl.group_pick'), 'group_selected': t('ssl.group_selected'), 'group_submit': t('ssl.group_submit'), 'settings': t('ssl.settings'), 'group_members': t('ssl.group_members'), 'create_title': t('ssl.create_dialog_title'), 'create_text': t('ssl.create_dialog_text'), 'create_submit': t('ssl.create_group'), 'group_delete_title': t('ssl.group_delete_title'), 'group_delete_text': t('ssl.group_delete_text'), 'upd_title': t('ssl.upd_title'), 'upd_hint': t('ssl.upd_hint'), 'upd_catalog': t('ssl.upd_catalog'), 'upd_found': t('ssl.upd_found'), 'upd_open': t('ssl.upd_open'), 'upd_current': t('ssl.upd_current'), 'upd_new': t('ssl.upd_new'), 'upd_review': t('ssl.upd_review'), 'upd_unknown': t('ssl.upd_unknown'), 'upd_unreachable': t('ssl.upd_unreachable'), 'upd_checking': t('ssl.upd_checking'),
+    'bind_title': t('ssl.bind_dialog_title'), 'bind_text': t('ssl.bind_dialog_text'), 'bind_replace': t('ssl.bind_replace', current='{current}'),
+    'bind_submit': t('ssl.bind_submit'), 'unbind_title': t('ssl.unbind_dialog_title'), 'custom_btn': t('ssl.custom_btn'), 'custom_title': t('ssl.custom_title'), 'f_name': t('ssl.f_name'), 'f_name_hint': t('ssl.f_name_hint'), 'f_kind': t('ssl.f_kind'), 'f_protocols': t('ssl.f_protocols'), 'f_denyreneg': t('ssl.f_denyreneg'), 'f_sessreuse': t('ssl.f_sessreuse'), 'f_sesstimeout': t('ssl.f_sesstimeout'), 'f_sni': t('ssl.f_sni'), 'f_hsts': t('ssl.f_hsts'), 'f_hsts_maxage': t('ssl.f_hsts_maxage'), 'f_clear_defaults': t('ssl.f_clear_defaults'), 'f_legacy_warn': t('ssl.f_legacy_warn'), 'custom_submit': t('ssl.custom_submit'), 'item_bind_title': t('ssl.item_bind_title'), 'item_bind_text': t('ssl.item_bind_text'), 'item_unbind_title': t('ssl.item_unbind_title'), 'item_unbind_text': t('ssl.item_unbind_text'), 'item_remove': t('ssl.item_remove'), 'delete_profile': t('ssl.delete_profile'), 'delete_title': t('ssl.delete_title'), 'delete_text': t('ssl.delete_text'), 'delete_submit': t('ssl.delete_submit'), 'item_cipher': t('ssl.item_cipher'), 'item_group': t('ssl.item_group'), 'item_curve': t('ssl.item_curve'), 'builtin_readonly': t('ssl.builtin_readonly'), 'name_required': t('ssl.name_required'), 'type_frontend': t('ssl.type_frontend'), 'type_backend': t('ssl.type_backend'), 'bind_backend_text': t('ssl.bind_backend_text'), 'unbind_backend_text': t('ssl.unbind_backend_text'), 'wrong_fe': t('ssl.wrong_target_fe'), 'wrong_be': t('ssl.wrong_target_be'), 'service': t('ssl.kind_service_label'), 'unbind_text': t('ssl.unbind_dialog_text'), 'unbind_submit': t('ssl.remove'), 'profile': t('ssl.profile_label'), 'vserver': 'VServer',
+    'details_title': t('ssl.details_title'), 'verify_note': t('ssl.verify_note'), 'unavailable': t('ssl.suite_unavailable'),
+    'ciphers': t('ssl.ciphers'), 'curves': t('ssl.curves'), 'close': t('ssl.close'), 'loading': t('ssl.loading'), 'none': t('ssl.none_bound')
+}|tojson }}</script>
+<script type="application/json" id="ssl-catalog-data">{{ catalog|tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script src="{{ url_for('static', filename='js/ssl_config.js') }}"></script>
+{% endblock %}

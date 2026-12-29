@@ -299,3 +299,15 @@ a { color: inherit; }
     color: #FFFFFF;
 }
 .cef-banner-button:hover { background: var(--accent-strong); }
+
+/* Einklappbare Navigationsgruppen (WAF/BOT/SSL) */
+.nav-label-toggle {
+    display: flex; width: 100%; align-items: center; justify-content: space-between;
+    background: none; border: none; cursor: pointer; font-family: inherit; text-align: left;
+    padding: 4px 10px; border-radius: 4px; text-transform: none;
+}
+.nav-label-toggle:hover { background: var(--bg-sidebar-alt); color: var(--text-inverse); }
+.nav-caret { transition: transform 0.12s ease; }
+.nav-section.collapsed .nav-caret { transform: rotate(-90deg); }
+.nav-section.collapsed .nav-section-body { display: none; }
+@media (max-width: 900px) { .nav-caret { display: none; } .nav-section.collapsed .nav-section-body { display: block; } }

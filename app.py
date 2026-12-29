@@ -65,6 +65,7 @@ from snort_rule_parser import (
 )
 from security import load_secret_key, env_flag, ServerSideSessionInterface
 from bot_routes import bot_bp
+from ssl_routes import ssl_bp
 from nav_counts import get_nav_counts, invalidate_nav_counts
 from log_parser import parse_appfw_log, BUFFER_OVERFLOW_FIELD_LABELS, SQL_TOKEN_TYPES, CMD_TOKEN_TYPES
 
@@ -79,6 +80,7 @@ app.config['SESSION_COOKIE_SECURE'] = env_flag('SESSION_COOKIE_SECURE', False)
 app.session_interface = ServerSideSessionInterface(
     lifetime_seconds=max(5, int(os.environ.get('SESSION_LIFETIME_MINUTES', '480') or 480)) * 60)
 app.register_blueprint(bot_bp)
+app.register_blueprint(ssl_bp)
 
 
 def _snort_db_status(meta):
