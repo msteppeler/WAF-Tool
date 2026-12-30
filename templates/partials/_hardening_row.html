@@ -1,0 +1,43 @@
+{# Eine Hardening-Zeile. Erwartet: f (Befund), lang #}
+{% set safe = f.fixable and not f.danger and f.params|selectattr('required')|selectattr('default', 'equalto', '')|list|length == 0 %}
+<div class="profile-row hd-row hd-{{ f.level }}" id="hd-{{ f.id|replace('.', '-') }}" data-id="{{ f.id }}" data-fixable="{{ 1 if f.fixable else 0 }}" data-danger="{{ f.danger or '' }}" data-safe="{{ 1 if safe else 0 }}">
+    <div class="profile-summary" onclick="toggleDetails('hd-{{ f.id|replace('.', '-') }}')">
+        {% if f.fixable %}
+        <label class="hd-checkbox" onclick="event.stopPropagation();" title="{{ t('hd.switch_title') }}">
+            <input type="checkbox" class="hd-check" autocomplete="off"><span>{{ t('hd.apply_label') }}</span>
+        </label>
+        {% else %}
+        <span class="hd-info" title="{{ t('hd.info_title') }}">{{ t('hd.info_only') }}</span>
+        {% endif %}
+        <span class="hd-level hd-level-{{ f.level }}">{{ t('hd.level_' ~ f.level) }}</span>
+        <span class="profile-name">{{ f.title[lang] or f.title['en'] }}</span>
+        {% if f.danger %}<span class="hd-tag hd-tag-danger" title="{{ t('hd.danger_' ~ f.danger) }}">⚠ {{ t('hd.danger_short_' ~ f.danger) }}</span>{% endif %}
+        {% if f.source_label %}<span class="hd-tag">{{ f.source_label }}</span>{% endif %}
+        <span class="profile-comment">{{ t('hd.objects_n', n=f.objects|length) }}</span>
+    </div>
+    <div class="profile-details" id="details-hd-{{ f.id|replace('.', '-') }}">
+        <p class="hd-desc">{{ f.desc[lang] or f.desc['en'] }}</p>
+        {% if f.danger %}<p class="hd-note hd-warn">⚠ {{ t('hd.danger_' ~ f.danger) }}</p>{% endif %}
+        {% if f.note %}<p class="hd-note">{{ f.note[lang] or f.note['en'] }}</p>{% endif %}
+        <div class="detail-row"><span class="k">{{ t('hd.found') }}</span>
+            <span class="v"><ul class="hd-objects">{% for o in f.objects %}<li><code>{{ o.name }}</code> <span class="hd-detail">{{ o.detail }}</span></li>{% endfor %}</ul></span></div>
+        {% for p in f.params %}
+        <div class="detail-row hd-param"><span class="k">{{ p.label[lang] or p.label['en'] }}{% if p.required %} *{% endif %}</span>
+            <span class="v">
+            {% if p.kind == 'choice' %}
+                <select class="hd-input" data-param="{{ p.key }}">{% for c in p.choices %}<option value="{{ c }}" {% if c == p.default %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+            {% else %}
+                <input class="hd-input" type="{{ 'number' if p.kind == 'int' else 'text' }}" data-param="{{ p.key }}" data-required="{{ 1 if p.required else 0 }}"
+                       value="{{ p.default }}" autocomplete="off" {% if p.kind == 'int' %}min="{{ p.min }}" max="{{ p.max }}"{% endif %}
+                       placeholder="{{ t('hd.ph_' ~ p.kind) }}">
+            {% endif %}
+            </span></div>
+        {% endfor %}
+        {% if f.cli %}
+        <div class="detail-row"><span class="k">CLI</span>
+            <span class="v"><pre class="hd-cli" data-cli='{{ f.cli|tojson|forceescape }}'>{{ f.cli|join('\n') }}</pre></span></div>
+        {% endif %}
+        {% if f.url %}<div class="detail-row"><span class="k">{{ t('hd.source') }}</span><span class="v"><a class="profile-link" href="{{ f.url }}" target="_blank" rel="noopener noreferrer">{{ f.source_label or t('hd.source_link') }} ↗</a></span></div>{% endif %}
+        <div class="detail-row"><span class="k">{{ t('hd.risk') }}</span><span class="v hd-ids">{{ f.risk }}</span></div>
+    </div>
+</div>

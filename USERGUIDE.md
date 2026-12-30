@@ -356,7 +356,7 @@ Voraussetzung: Das Tool läuft (Abschnitt 3 oder 4) und du hast das Zertifikat-T
 
 Bei Erfolg landest du im WAF-Dashboard. Das Tool prüft die Zugangsdaten direkt am NetScaler. Das Passwort wird nicht gespeichert; das Sitzungstoken liegt nur im Arbeitsspeicher des Tools, nicht im Browser.
 
-**Sprache:** Die Oberfläche richtet sich nach der Browsersprache (Deutsch, Italienisch, Französisch, Englisch, sonst Englisch). Einige Beschriftungen auf den Seiten Logging und Konfiguration sind noch deutsch.
+**Sprache:** Die Oberfläche richtet sich nach der Browsersprache (Deutsch, Italienisch, Französisch, Englisch, sonst Englisch). Navigation, Seitenrahmen und Beschriftungen von WAF, BOT, SSL und Hardening sind in allen vier Sprachen vorhanden. Die Texte der einzelnen Hardening-Prüfpunkte gibt es auf Deutsch und Englisch (Italienisch und Französisch zeigen den englischen Text). Dialoge und Servermeldungen der WAF-Relaxation-Aktionen sowie der BOT- und SSL-Aktionen sind noch deutsch.
 
 **Abmelden:** Mit „Abmelden“ beendest du auch die Sitzung am NetScaler. Nach einem Neustart des Tools oder nach 8 Stunden ohne Aktivität (`SESSION_LIFETIME_MINUTES`) musst du dich neu anmelden.
 
@@ -568,6 +568,25 @@ Jede vServer- und Service-Zeile lässt sich aufklappen. Ist dort ein Profil gebu
 ### Hinweis zur Prüfung (SSL)
 
 Die NITRO-Objekt- und Feldnamen, die Cipher-Namen (sie unterscheiden sich je nach NetScaler-Version und Plattform), der Name der PQC-Gruppe und das Aktivieren des Default-Profils wurden nicht an einem echten NetScaler geprüft. Teste in einer Testumgebung.
+
+## 9a. Bedienung: Hardening
+
+**Hardening** in der Seitenleiste prüft die laufende Konfiguration des NetScalers gegen bewährte Härtungsempfehlungen, unter anderem aus dem Citrix Secure Deployment Guide und von Carl Stalhood. Gelesen wird die aktuelle Konfiguration über die NITRO-Schnittstelle, nicht der Text der `ns.conf` (dort fehlen Standardwerte).
+
+Die Seite zeigt oben Kennzahlen und darunter **nur die gefundenen Abweichungen**, gruppiert nach Bereich und mit Risikostufe (hoch, mittel, niedrig).
+
+0. **Filtern:** Ein Klick auf eine Kachel (Befunde, Risiko hoch/mittel/niedrig, Umsetzbar, Nur Hinweis) zeigt nur die passenden Punkte. Ein zweiter Klick hebt den Filter auf. „Empfohlene auswählen“ und „Keine auswählen“ wirken nur auf die sichtbaren Punkte.
+1. **Zeile aufklappen:** Beschreibung, betroffene Objekte, Befehlsvorschau (CLI) und Eingabefelder, zum Beispiel Syslog-Server, NTP-Server, Schwellwerte oder Hostname. Die Befehlsvorschau aktualisiert sich beim Tippen. Felder mit * sind Pflicht.
+2. **Checkbox „Umsetzen“:** Mit Häkchen wird der Punkt beim Ausführen umgesetzt, ohne Häkchen ignoriert. Zu Beginn ist keine Checkbox gesetzt, du entscheidest also jeden Punkt selbst. Der Knopf „Empfohlene auswählen“ setzt nur bei Punkten ohne Eingabebedarf und ohne Hinweis „Aussperr-Risiko“ oder „Auswirkung auf Verkehr“ ein Häkchen. Zeilen mit „Hinweis“ haben keine Checkbox, weil sie sich nicht automatisch umsetzen lassen (zum Beispiel Architektur, ACLs).
+3. **Ausführen** (unten): Es öffnet sich ein Dialog mit den genauen Befehlen. Riskante Punkte müssen einzeln bestätigt werden. Danach zeigt das Ergebnis pro Punkt und Schritt, was geklappt hat. Bereits erfüllte Punkte werden übersprungen. Die Konfiguration wird automatisch gespeichert.
+
+   **Rücknahme-Datei:** Im Bestätigungsdialog gibt es „Rücknahme-Befehle vorab herunterladen“, nach dem Ausführen „Rücknahme-Befehle herunterladen (.txt)“. Die Textdatei enthält NetScaler-CLI-Befehle, die die vorher gelesenen Werte wiederherstellen, zuletzt umgesetzte Punkte zuerst, am Ende `save ns config`. Da die Konfiguration automatisch gespeichert wird, lade die Datei vor riskanten Änderungen herunter: Bricht danach die Verbindung ab, bekommst du die Datei nach dem Ausführen nicht mehr. Punkte ohne automatischen Rückweg (zum Beispiel das Speichern der Konfiguration) sind in der Datei vermerkt.
+
+Wichtig: **Management-GUI nur HTTPS**, **restrictAccess** und das Abschalten von Management-Zugriff auf SNIPs können dich oder dieses Tool aussperren, wenn du darüber verbunden bist. Prüfe vorher, worüber du verwaltest. **HA-Failsafe** wird nicht synchronisiert und gilt nur für den Knoten, an dem du angemeldet bist.
+
+Der eingeklappte Abschnitt „Nicht automatisch prüfbar“ listet Punkte, zum Beispiel SSH-Härtung, die sich nicht über NITRO prüfen lassen. Prüfungen, deren Objekt sich nicht lesen ließ, werden als „nicht beurteilbar“ gemeldet und nie als in Ordnung gewertet.
+
+Die NITRO-Objekt- und Feldnamen wurden nicht an einem echten NetScaler geprüft. Teste in einer Testumgebung.
 
 ## 10. Gut zu wissen: Sicherheit und Einstellungen
 

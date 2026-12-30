@@ -8,19 +8,18 @@
                     data-value="{{ entry.bo_observed_length }}"
                     data-current-max="{{ entry.bo_configured_max if entry.bo_configured_max is not none else '' }}"
                     onclick="handleBufferOverflowRelax(this)">
-                Relaxation Rule erstellen ({{ entry.bo_field_label }} → {{ entry.bo_observed_length }})
+                {{ t('ui.relax_create') }} ({{ entry.bo_field_label }} → {{ entry.bo_observed_length }})
             </button>
             {% if entry.bo_length_source == 'estimated' %}
                 <div class="bo-note">
-                    Länge geschätzt aus der Zeichenzahl der geloggten URL – in der Meldung wurde kein
-                    exakter Wert von NetScaler gefunden. Vor dem Übernehmen prüfen.
+                    {{ t('ui.bo_estimated') }}
                 </div>
             {% endif %}
         {% else %}
             <button type="button" class="btn-bo-action btn-bo-activate"
                     data-profile="{{ entry.profile }}"
                     onclick="handleBufferOverflowActivate(this)">
-                Activate (Block für Buffer Overflow aktivieren)
+                {{ t('ui.bo_activate') }}
             </button>
         {% endif %}
     </div>

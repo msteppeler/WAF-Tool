@@ -32,17 +32,17 @@
             <div class="vserver-policies">
                 {% for p in vserver.policies %}
                     <div class="vserver-policy-item">
-                        <span class="vp-priority" title="Priorität">{{ p.priority if p.priority is not none else '–' }}</span>
+                        <span class="vp-priority" title="{{ t('ui.priority') }}">{{ p.priority if p.priority is not none else '–' }}</span>
                         <span class="vp-name">{{ p.name }}</span>
-                        <button type="button" class="vp-unbind" title="Policy von diesem VServer lösen (unbind)"
+                        <button type="button" class="vp-unbind" title="{{ t('ui.unbind_title') }}"
                                 data-endpoint="{{ url_for('objects_unbind_policy') }}" data-policy="{{ p.name }}" data-profile="{{ p.profile or '' }}"
-                                onclick="event.stopPropagation(); openUnbindPolicyDialog(this)">Entfernen</button>
+                                onclick="event.stopPropagation(); openUnbindPolicyDialog(this)">{{ t('ui.remove') }}</button>
                         <span class="vp-profile">
                             {% if p.profile %}
                                 {% if p.profile_exists %}
                                     <a href="{{ url_for('dashboard') }}?jump_profile={{ p.profile }}" class="v profile-link">{{ p.profile }}</a>
                                 {% else %}
-                                    <span class="v" style="color:var(--danger);">{{ p.profile }} (nicht gefunden)</span>
+                                    <span class="v" style="color:var(--danger);">{{ p.profile }} ({{ t('ui.not_found') }})</span>
                                 {% endif %}
                             {% else %}
                                 <span class="v" style="color:var(--text-secondary);">–</span>

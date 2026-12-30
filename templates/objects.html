@@ -52,7 +52,7 @@
                     {% endfor %}
                     <button type="button" class="profile-card profile-card-add" onclick="openCreateCategoryDialog()">
                         <span class="profile-card-add-icon">+</span>
-                        <span class="profile-card-add-label">Add</span>
+                        <span class="profile-card-add-label">{{ t('ui.add') }}</span>
                     </button>
                 </div>
             </div>
@@ -103,14 +103,14 @@
                         {% endfor %}
                         <button type="button" class="profile-card profile-card-add" onclick="openCreateProfileDialog()">
                             <span class="profile-card-add-icon">+</span>
-                            <span class="profile-card-add-label">Add</span>
+                            <span class="profile-card-add-label">{{ t('ui.add') }}</span>
                         </button>
                     </div>
                 {% else %}
                     <div class="profile-card-grid">
                         <button type="button" class="profile-card profile-card-add" onclick="openCreateProfileDialog()">
                             <span class="profile-card-add-icon">+</span>
-                            <span class="profile-card-add-label">Add</span>
+                            <span class="profile-card-add-label">{{ t('ui.add') }}</span>
                         </button>
                     </div>
                 {% endif %}

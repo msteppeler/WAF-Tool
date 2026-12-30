@@ -1,7 +1,7 @@
 services:
   web:
     build: .
-    container_name: waf-tool-container-v5
+    container_name: waf-tool-container-v6
     ports:
       # Die UI spricht HTTP (kein TLS). "8080:8000" erreicht sie von jedem Rechner im Netz; fuer nur
       # lokalen Zugriff "127.0.0.1:8080:8000" verwenden, fuer Zugriff von aussen einen Reverse Proxy mit

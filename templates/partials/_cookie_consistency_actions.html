@@ -5,17 +5,17 @@
                 data-profile="{{ entry.profile }}"
                 data-was-blocked="true"
                 onclick="handleCookieConsistencyTransform(this)">
-            Auf Transform umstellen (Cookie Consistency)
+            {{ t('ui.cc_switch') }}
         </button>
-        <div class="bo-note">Stellt den Check profilweit von Block auf Transform um - wirkt auf alle Requests über dieses Profil, nicht nur auf diesen Treffer.</div>
+        <div class="bo-note">{{ t('ui.cc_switch_note') }}</div>
         {% else %}
         <button type="button" class="btn-bo-action btn-cookie-transform"
                 data-profile="{{ entry.profile }}"
                 data-was-blocked="false"
                 onclick="handleCookieConsistencyTransform(this)">
-            Cookie-Transform-Einstellungen anpassen
+            {{ t('ui.cc_adjust') }}
         </button>
-        <div class="bo-note">Dieser Treffer wird bereits nicht blockiert. Hier lassen sich die Transform-Einstellungen (Encrypt/Proxy/Flags) trotzdem profilweit setzen oder ändern - wirkt auf alle Requests über dieses Profil.</div>
+        <div class="bo-note">{{ t('ui.cc_adjust_note') }}</div>
         {% endif %}
     </div>
 {% endif %}

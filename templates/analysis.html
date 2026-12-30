@@ -29,15 +29,15 @@
             <div class="filter-select-wrap">
                 <label for="filter-action">{{ t('logging.action_label') }}</label>
                 <select id="filter-action">
-                    <option value="all">All</option>
-                    <option value="blocked">Blocked</option>
-                    <option value="not_blocked">Not Blocked</option>
+                    <option value="all">{{ t('ui.filter_all') }}</option>
+                    <option value="blocked">{{ t('ui.filter_blocked') }}</option>
+                    <option value="not_blocked">{{ t('ui.filter_not_blocked') }}</option>
                 </select>
             </div>
             <div class="filter-select-wrap">
                 <label for="filter-source">{{ t('logging.source_label') }}</label>
                 <select id="filter-source" data-initial="{{ initial_source }}">
-                    <option value="all">All</option>
+                    <option value="all">{{ t('ui.filter_all') }}</option>
                     <option value="waf">WAF</option>
                     <option value="bot">BOT</option>
                 </select>

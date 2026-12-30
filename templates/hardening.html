@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}{{ t('hd.title_tag') }}{% endblock %}
+{% block styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/objects.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/hardening.css') }}">
+{% endblock %}
+
+{% block content %}
+{% include "partials/_sidebar.html" %}
+{% set lang = t('hd.lang') %}
+
+<main class="main" id="top">
+    <h1 class="page-title">{{ t('hd.title') }}</h1>
+    {% include "partials/_flashes.html" %}
+    <p class="hd-intro">{{ t('hd.intro') }}</p>
+
+    <div class="kpi-row" id="hd-kpis">
+        <div class="kpi hd-kpi" role="button" tabindex="0" data-filter="all" title="{{ t('hd.kpi_filter_hint') }}"><div class="kpi-value">{{ kpi.found }}</div><div class="kpi-label">{{ t('hd.kpi_found') }}</div></div>
+        <div class="kpi hd-kpi" role="button" tabindex="0" data-filter="high" title="{{ t('hd.kpi_filter_hint') }}"><div class="kpi-value hd-c-high">{{ kpi.high }}</div><div class="kpi-label">{{ t('hd.kpi_high') }}</div></div>
+        <div class="kpi hd-kpi" role="button" tabindex="0" data-filter="medium" title="{{ t('hd.kpi_filter_hint') }}"><div class="kpi-value hd-c-medium">{{ kpi.medium }}</div><div class="kpi-label">{{ t('hd.kpi_medium') }}</div></div>
+        <div class="kpi hd-kpi" role="button" tabindex="0" data-filter="low" title="{{ t('hd.kpi_filter_hint') }}"><div class="kpi-value">{{ kpi.low }}</div><div class="kpi-label">{{ t('hd.kpi_low') }}</div></div>
+        <div class="kpi hd-kpi" role="button" tabindex="0" data-filter="fixable" title="{{ t('hd.kpi_filter_hint') }}"><div class="kpi-value">{{ kpi.fixable }}</div><div class="kpi-label">{{ t('hd.kpi_fixable') }}</div></div>
+        <div class="kpi hd-kpi" role="button" tabindex="0" data-filter="info" title="{{ t('hd.kpi_filter_hint') }}"><div class="kpi-value">{{ kpi.info }}</div><div class="kpi-label">{{ t('hd.kpi_info') }}</div></div>
+    </div>
+    <p class="hd-scaninfo">{{ t('hd.scan_info', n=kpi.checked) }}</p>
+    {% if unreadable %}
+    <p class="hd-note hd-warn">⚠ {{ t('hd.unreadable', n=unreadable|length) }}
+        <span class="hd-unreadable-list">{% for u in unreadable %}{{ u[lang] or u['en'] }}{% if not loop.last %}; {% endif %}{% endfor %}</span></p>
+    {% endif %}
+
+    <div class="hd-toolbar">
+        <button type="button" class="btn btn-sm" id="hd-sel-safe">{{ t('hd.select_safe') }}</button>
+        <button type="button" class="btn btn-sm" id="hd-sel-none">{{ t('hd.select_none') }}</button>
+        <button type="button" class="btn btn-sm" id="hd-expand">{{ t('hd.expand_all') }}</button>
+        <a class="btn btn-sm" href="{{ url_for('hardening.index') }}">{{ t('hd.rescan') }}</a>
+    </div>
+
+    {% if not areas %}
+        <p class="hd-note hd-ok">✓ {{ t('hd.none_found') }}</p>
+    {% endif %}
+
+    {% for area in areas %}
+    <section class="section" id="section-hd-{{ area.key }}">
+        <h2 class="section-title">{{ area.label[lang] }} <span class="count">{{ area['items']|length }}</span></h2>
+        {% for f in area['items'] %}{% include "partials/_hardening_row.html" %}{% endfor %}
+    </section>
+    {% endfor %}
+
+    <section class="section" id="section-hd-manual">
+        <h2 class="section-title hd-manual-toggle" onclick="document.getElementById('hd-manual-body').classList.toggle('open'); this.classList.toggle('open');">
+            {{ t('hd.manual_title') }} <span class="count">{{ manual|length }}</span> <span class="hd-caret">▾</span></h2>
+        <div id="hd-manual-body" class="hd-manual-body">
+            <p class="hd-note">{{ t('hd.manual_intro') }}</p>
+            {% for m in manual %}
+            <div class="profile-row hd-row hd-manual">
+                <div class="profile-summary" onclick="toggleDetails('hd-man-{{ loop.index }}')">
+                    <span class="profile-name">{{ m.title }}</span>
+                    <span class="profile-type">{{ m.area }}</span>
+                    {% if m.source_label %}<span class="hd-tag">{{ m.source_label }}</span>{% endif %}
+                </div>
+                <div class="profile-details" id="details-hd-man-{{ loop.index }}">
+                    <p class="hd-desc">{{ m.text }}</p>
+                    {% if m.url %}<p><a class="profile-link" href="{{ m.url }}" target="_blank" rel="noopener noreferrer">{{ m.source_label or t('hd.source_link') }} ↗</a></p>{% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <div class="hd-bar" id="hd-bar" data-url="{{ url_for('hardening.apply') }}">
+        <span id="hd-count" class="hd-count"></span>
+        <button type="button" class="btn btn-enable hd-run" id="hd-run" disabled>{{ t('hd.run') }}</button>
+    </div>
+</main>
+
+<div class="hd-modal" id="hd-modal" hidden>
+    <div class="hd-modal-box" role="dialog" aria-modal="true" aria-labelledby="hd-modal-title">
+        <h3 id="hd-modal-title">{{ t('hd.confirm_title') }}</h3>
+        <div id="hd-modal-body"></div>
+        <div class="hd-modal-actions">
+            <button type="button" class="btn" id="hd-modal-cancel">{{ t('hd.cancel') }}</button>
+            <button type="button" class="btn btn-enable" id="hd-modal-ok">{{ t('hd.confirm_run') }}</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+<script id="hd-i18n" type="application/json">{{ {
+  'selected': t('hd.selected'), 'none_selected': t('hd.none_selected'), 'danger_ack': t('hd.danger_ack'),
+  'running': t('hd.running'), 'ok': t('hd.result_ok'), 'skipped': t('hd.result_skipped'), 'failed': t('hd.result_failed'),
+  'done': t('hd.done'), 'reload': t('hd.reload'), 'close': t('hd.close'), 'missing': t('hd.missing_param'), 'net_error': t('hd.net_error'), 'collapse_all': t('hd.collapse_all'), 'rollback_pre': t('hd.rollback_pre'), 'rollback_hint': t('hd.rollback_hint'), 'rollback_dl': t('hd.rollback_dl'), 'rollback_hint_after': t('hd.rollback_hint_after'), 'expand_all': t('hd.expand_all')
+}|tojson }}</script>
+<script src="{{ url_for('static', filename='js/hardening.js') }}"></script>
+{% endblock %}

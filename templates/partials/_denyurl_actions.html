@@ -9,8 +9,8 @@
                 data-pattern-path="{{ entry.deny_url_pattern_path }}"
                 data-path="{{ entry.deny_url_path }}"
                 onclick="handleDenyUrlAdd(this)">
-            Deny-URL-Regel erstellen ({{ entry.deny_url_base }})
+            {{ t('ui.deny_create') }} ({{ entry.deny_url_base }})
         </button>
-        <div class="bo-note">Weist künftige Zugriffe auf diese URL ab (Deny URL hat Vorrang vor Start URL). Das Muster lässt sich im Dialog anpassen; standardmäßig trifft es den Pfad unabhängig von Host-Angabe und Query-String.</div>
+        <div class="bo-note">{{ t('ui.deny_note') }}</div>
     </div>
 {% endif %}

@@ -18,11 +18,11 @@
             <div class="vserver-policies">
                 {% for p in vserver.policies %}
                     <div class="vserver-policy-item">
-                        <span class="vp-priority" title="Priorität">{{ p.priority if p.priority is not none else '–' }}</span>
+                        <span class="vp-priority" title="{{ t('ui.priority') }}">{{ p.priority if p.priority is not none else '–' }}</span>
                         <span class="vp-name">{{ p.name }}</span>
-                        <button type="button" class="vp-unbind" title="Policy von diesem VServer lösen (unbind)"
+                        <button type="button" class="vp-unbind" title="{{ t('ui.unbind_title') }}"
                                 data-endpoint="{{ url_for('bot.unbind_policy') }}" data-policy="{{ p.name }}" data-profile="{{ p.profile or '' }}"
-                                onclick="event.stopPropagation(); openUnbindPolicyDialog(this)">Entfernen</button>
+                                onclick="event.stopPropagation(); openUnbindPolicyDialog(this)">{{ t('ui.remove') }}</button>
                         <span class="vp-profile">
                             {% if p.profile and p.profile_exists %}
                                 <a href="{{ url_for('bot.dashboard') }}?jump_profile={{ p.profile|urlencode }}" class="v profile-link">{{ p.profile }}</a>

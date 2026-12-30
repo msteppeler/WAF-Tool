@@ -174,9 +174,11 @@ management, enter `http://<IP>` (credentials and token then travel unencrypted -
 trusted management network).
 
 The interface automatically appears in your browser's language (German, Italian, French,
-English) - if none of those is set, it appears in English. Fully translated at the moment
-are the login page, the navigation, and the Dashboard page; some labels on the Logging and
-Configuration pages are still in German.
+English) - if none of those is set, it appears in English. Translated into all four
+languages are the login page, the navigation, the page frames and labels of the WAF, BOT, SSL
+and Hardening pages. The texts of the individual Hardening checks exist in German and
+English (Italian and French show the English text). The dialogs and server messages of the
+WAF relaxation and BOT/SSL actions are still German-only.
 
 ## What you can do
 
@@ -380,62 +382,25 @@ server, the firmware-to-release matching and the unbind variants. If NetScaler r
 action, its exact error text is shown. Details and open points: `TECHNICAL_NOTES.md`,
 section "BOT Management".
 
-## SSL (SSL configuration)
+## Hardening
 
-**SSL > Dashboard** shows KPIs (profiles, custom profiles, back-end profiles, SSL vServers, vServers without profile / with TLS 1.0/1.1 / with PQC, SSL services, services without profile / with TLS 1.0/1.1), a table of all profiles (protocols, number of cipher suites, curves, PQC, usage), the SSL vServers and the SSL services with their profile and protocols. Clicking a KPI filters the page to the matching rows; "Clear filter" (or clicking the KPI again, or Esc) removes the filter. **SSL > Configuration** manages front-end SSL profiles of the NetScaler (enhanced profiles) and
-works like the WAF/BOT configuration pages.
+**Hardening** (sidebar) checks the running NetScaler configuration against established hardening recommendations, including the Citrix Secure Deployment Guide and Carl Stalhood. The data comes from the live configuration via NITRO, not from the text of `ns.conf` (which omits default values, e.g. enabled modes). Only **findings** are listed, grouped by area (management access, TLS/SSL, authentication and gateway, HTTP/TCP, system and HA, networking, monitoring and logging), each with a risk level (likelihood × impact).
 
-- **Default profile**: if `set ssl parameter -defaultProfile` is not enabled, a banner offers
-  "Enable default profile". This is **irreversible** on the NetScaler (GUI/CLI cannot turn it
-  off), converts legacy profiles and binds the default profiles to all SSL entities, so the
-  dialog requires a confirmation that `ns.conf` was backed up.
-- **New cipher groups** from a built-in catalog, named `<source>_<year>`: `BSI_2026` (BSI
-  TR-02102-2), `NIST_2026` (NIST SP 800-52 Rev. 2) and `KOMPATIBEL_2026` (own, broader list for
-  older clients). "Create" only creates the **cipher group** on the appliance (`add ssl cipher` +
-  binding the catalog suites in order) - **no profile is created or changed and nothing is bound
-  to a vServer**. Suites the appliance does not offer or rejects (for example the CCM suites BSI
-  lists) are skipped and named in the message. An existing group is never overwritten; the
-  "Delete" link on the card removes it (only while no profile uses it) so it can be recreated.
-  The groups appear in the palette and are dragged onto a profile like any other cipher group.
-  Curves and PQC (`X25519_MLKEM768`, TLS 1.3 only) belong to the profile and come from the palette.
-  The **Update** button checks the public BSI and NIST pages for a newer edition than the one the
-  catalog is based on (BSI TR-02102-2 2026-01, NIST SP 800-52 Rev. 2). It only reports "no change /
-  new edition found / revision under way / source not reachable" - it does **not** change the
-  catalog or read cipher lists from the PDFs. A new year (for example `BSI_2027`) means reviewing
-  the source and adding one entry in `ssl_policies.py`.
-- **Custom profiles**: "Create custom profile" creates a front-end or back-end profile with
-  its own settings (protocols SSL 3.0 to TLS 1.3, deny renegotiation, session reuse and timeout,
-  and for front end SNI and HSTS incl. max-age); values are validated server-side and a warning
-  appears for SSL 3.0/TLS 1.0/1.1. By default the profile starts empty (the default cipher group
-  and curves are removed). Names of default profiles are reserved.
-- **Ciphers, groups and curves** (palette): all individual ciphers of the appliance, the cipher
-  groups and the curves are listed (searchable, weak/outdated methods marked yellow). Drag an entry
-  onto a non-built-in profile to bind it (appended at the end of the priority list, so the binding
-  order is the priority); the profile details list the entries with a remove button. Every
-  non-built-in profile card has a "Delete" link (confirmation dialog). Curves only for front-end profiles. A profile without any cipher cannot be
-  bound to a vServer or service. If the appliance does not return its cipher list, the ciphers of
-  the catalog are offered instead (with a notice). Built-in profiles are read-only.
-- **Existing profiles**: all profiles are listed (front end draggable, back end view-only) with
-  a read-only detail view of their ciphers and curves.
-- **SSL vServers**: LB/CS vServers of type SSL/SSL_TCP with their current profile; each row expands. If a non-built-in profile is bound, a "Remove" button unbinds it (with the default profile enabled the vServer falls back to `ns_default_ssl_profile_frontend`, otherwise `unset ssl vserver -sslProfile`). Dragging a
-  front-end profile onto a vServer opens a confirmation (with a warning if another profile is
-  replaced) and runs `set ssl vserver <name> -sslProfile <profile>`.
+- Every row can be expanded: description, found objects, a CLI preview and the parameters you can edit (for example syslog server, NTP server, thresholds, hostname). The CLI preview updates while you type.
+- Fixable rows have an **"Apply" checkbox**. **All boxes start unticked**, so the administrator has to decide explicitly for each item. "Select recommended" ticks only items that need no input and carry no outage risk. Rows marked "Notice" are not changed automatically.
+- The bar at the bottom runs the selected items after a confirmation dialog that lists the exact commands. Risky items additionally need an individual confirmation. Items that are already compliant are skipped. The configuration is saved automatically after changes.
+- **Undo commands:** The confirmation dialog offers a text file with NetScaler CLI commands that restore the values read before the change (download it before running if the connection might drop afterwards). After running, the result dialog offers the file again, limited to the steps that actually succeeded. Items without an automatic way back (for example saving the configuration) are marked in the file.
+- Items that cannot be checked through NITRO (for example SSH hardening) appear in a collapsed section.
+- Checks whose objects cannot be read are reported as "not evaluable", never as compliant.
 
-**Back-end profiles** (NetScaler to the server) come from the same catalog as `BSI_2026_BACKEND`,
-`NIST_2026_BACKEND` and `KOMPATIBEL_2026_BACKEND`: same protocols and cipher suites, but no
-curve binding and no PQC (the hybrid group is documented for front-end profiles only). They are
-dragged onto an SSL service or service group (`set ssl service|servicegroup -sslProfile`); a
-"Remove" button unbinds a non-built-in profile (with the default profile enabled the service
-falls back to `ns_default_ssl_profile_backend`). Front-end profiles cannot be dropped on
-services and back-end profiles not on vServers.
+To enable the page, register the blueprint in `app.py`:
 
-### Not verified against a real appliance
+```python
+from hardening_routes import hardening_bp
+app.register_blueprint(hardening_bp)
+```
 
-The catalog lists were derived from public summaries of BSI TR-02102-2 (edition 2026-01) and
-NIST SP 800-52 Rev. 2, **not** from the original documents - compare them before production
-use. NetScaler cipher names differ by release and platform (the tool tries several candidates
-per suite), and the NITRO field names, the PQC group name and enabling the default profile are
-not verified. Test in a lab first.
+The NITRO object and field names used by the checks are taken from the NITRO documentation and have **not** been verified on a real appliance. Test in a lab first.
 
 ## Saving the configuration
 

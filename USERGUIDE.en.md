@@ -358,7 +358,7 @@ Prerequisite: The tool is running (section 3 or 4) and you have sorted out the c
 
 On success you land on the WAF Dashboard. The tool checks the credentials directly against the NetScaler. The password is not stored; the session token lives only in the tool's memory, not in the browser.
 
-**Language:** The interface follows the browser language (German, Italian, French, English, otherwise English). Some labels on the Logging and Configuration pages are still in German.
+**Language:** The interface follows the browser language (German, Italian, French, English, otherwise English). Navigation, page frames and labels of WAF, BOT, SSL and Hardening are available in all four languages. The texts of the individual Hardening checks exist in German and English (Italian and French show the English text). Dialogs and server messages of the WAF relaxation actions and of the BOT and SSL actions are still German-only.
 
 **Logging out:** "Log out" also ends the session on the NetScaler. After a restart of the tool or after 8 hours without activity (`SESSION_LIFETIME_MINUTES`) you have to sign in again.
 
@@ -570,6 +570,25 @@ Each vServer and service row can be expanded. If a profile that is not built-in 
 ### Note on verification (SSL)
 
 The NITRO object and field names, the cipher names (they differ by NetScaler version and platform), the name of the PQC group and enabling the default profile have not been verified on a real NetScaler. Test in a test environment.
+
+## 9a. Operation: Hardening
+
+**Hardening** in the sidebar checks the running NetScaler configuration against established hardening recommendations, including the Citrix Secure Deployment Guide and Carl Stalhood. It reads the current configuration through NITRO, not the text of `ns.conf` (which omits default values).
+
+The page shows KPIs at the top and below them **only the findings**, grouped by area and with a risk level (high, medium, low).
+
+0. **Filter:** Clicking a tile (Findings, High/Medium/Low risk, Fixable, Notice only) shows only the matching items. Clicking again clears the filter. "Select recommended" and "Select none" only affect visible items.
+1. **Expand a row:** description, affected objects, a CLI preview and input fields, for example syslog server, NTP server, thresholds or hostname. The CLI preview updates while you type. Fields marked * are required.
+2. **"Apply" checkbox:** A ticked item is applied when you run, an unticked one is ignored. No box is ticked at the start, so you decide each item yourself. The "Select recommended" button ticks only items that need no input and carry no "Lock-out risk" or "Traffic impact" badge. Rows labelled "Notice" have no checkbox because they cannot be applied automatically (for example architecture, ACLs).
+3. **Run** (bottom): a dialog lists the exact commands. Risky items must be confirmed one by one. The result then shows what worked per item and step. Items that are already compliant are skipped. The configuration is saved automatically.
+
+   **Undo file:** The confirmation dialog offers "Download undo commands first", and after running there is "Download undo commands (.txt)". The text file contains NetScaler CLI commands that restore the values read beforehand, most recently applied items first, ending with `save ns config`. Because the configuration is saved automatically, download the file before risky changes: if the connection drops afterwards, you will not receive it after running. Items without an automatic way back (for example saving the configuration) are marked in the file.
+
+Important: **management GUI over HTTPS only**, **restrictAccess** and disabling management access on SNIPs can lock you or this tool out if you are connected through them. Check how you manage the appliance first. **HA fail-safe** is not synchronized and applies only to the node you are logged in to.
+
+The collapsed section "Not automatically checkable" lists items, for example SSH hardening, that cannot be checked through NITRO. Checks whose object could not be read are reported as "not evaluable" and never counted as compliant.
+
+The NITRO object and field names have not been verified on a real appliance. Test in a lab first.
 
 ## 10. Good to know: security and settings
 

@@ -129,9 +129,9 @@ a { color: inherit; }
     box-shadow: 0 0 0 3px rgba(47,158,68,0.18);
     flex-shrink: 0;
 }
-.conn-user { font-size: 12.5px; color: var(--text-inverse-dim); margin-bottom: 4px; }
-.conn-user strong { color: var(--text-inverse); font-weight: 500; }
-.conn-version { font-size: 12.5px; color: var(--text-inverse-dim); margin-bottom: 10px; font-family: var(--mono); }
+.conn-user, .conn-version { font-size: 12.5px; color: var(--text-inverse-dim); margin-bottom: 3px; }
+.conn-user strong, .conn-version strong { color: var(--text-inverse); font-weight: 500; }
+.sidebar-footer > div:last-of-type { margin-bottom: 10px; }
 
 .logout-link {
     display: block;
@@ -212,8 +212,6 @@ a { color: inherit; }
 
 /* Generische Detail-Zeile + Chips (Dashboard UND Analysis) */
 .detail-row { display: flex; gap: 10px; padding: 5px 0; font-size: 13px; flex-wrap: wrap; }
-.detail-field-checkbox-list { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.detail-checkbox-option { display: flex; align-items: center; gap: 4px; font-size: 12.5px; font-family: var(--sans); cursor: pointer; white-space: nowrap; }
 .detail-row .k { min-width: 70px; color: var(--text-secondary); flex-shrink: 0; }
 .detail-row .v { font-family: var(--mono); font-size: 12.5px; }
 .detail-row code {
@@ -273,41 +271,18 @@ a { color: inherit; }
     .section-content, .section-toggle, .kpi { transition: none; }
 }
 
-/* Hinweis "CEF-Logging nicht aktiv" (WAF-Dashboard + Logging-Seite) */
-.cef-banner {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    justify-content: space-between;
-    margin: 0 0 16px;
-    padding: 12px 16px;
-    border: 1px solid var(--warning);
-    border-left-width: 4px;
-    border-radius: 6px;
-    background: var(--warning-bg);
-}
-.cef-banner[hidden] { display: none; }
-.cef-banner-text { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
-.cef-banner-ok { border-color: var(--success); background: var(--success-bg); }
-.cef-banner-button {
-    flex: none;
-    cursor: pointer;
-    border: 1px solid var(--accent);
-    border-radius: 4px;
-    padding: 6px 14px;
-    background: var(--accent);
-    color: #FFFFFF;
-}
-.cef-banner-button:hover { background: var(--accent-strong); }
-
-/* Einklappbare Navigationsgruppen (WAF/BOT/SSL) */
+/* --- Sidebar: einklappbare Gruppen (WAF / BOT / SSL) --- */
+.nav-section { margin-bottom: 6px; }
 .nav-label-toggle {
-    display: flex; width: 100%; align-items: center; justify-content: space-between;
-    background: none; border: none; cursor: pointer; font-family: inherit; text-align: left;
-    padding: 4px 10px; border-radius: 4px; text-transform: none;
+    display: flex; align-items: center; justify-content: space-between;
+    width: 100%; box-sizing: border-box;
+    background: none; border: 0; cursor: pointer; text-align: left;
+    font: inherit; font-size: 11px; letter-spacing: 0.04em;
+    color: var(--text-inverse-dim);
+    padding: 6px 10px; margin-bottom: 2px; border-radius: 4px;
 }
 .nav-label-toggle:hover { background: var(--bg-sidebar-alt); color: var(--text-inverse); }
-.nav-caret { transition: transform 0.12s ease; }
+.nav-caret { font-size: 11px; transition: transform 0.15s ease; }
 .nav-section.collapsed .nav-caret { transform: rotate(-90deg); }
-.nav-section.collapsed .nav-section-body { display: none; }
-@media (max-width: 900px) { .nav-caret { display: none; } .nav-section.collapsed .nav-section-body { display: block; } }
+.nav-section.collapsed .nav-section-body:not(.force-open) { display: none; }
+

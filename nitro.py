@@ -1333,6 +1333,29 @@ def _put_binding(nsip, token, binding_type, body):
     return False, error
 
 
+def nitro_post(nsip, token, resource, body, action=None):
+    """Generisches NITRO-POST (add / ?action=enable|disable|...). -> (ok, Fehlertext)"""
+    url = f"{_base_url(nsip)}/nitro/v1/config/{resource}" + (f"?action={action}" if action else "")
+    headers = {"Content-Type": "application/json", "NITRO_AUTH_TOKEN": token}
+    cookies = {"NITRO_AUTH_TOKEN": token}
+    try:
+        response = _send('post', url, headers=headers, cookies=cookies, json={resource: body},
+                         verify=_verify(), timeout=15)
+    except Exception as e:
+        print(f"FEHLER bei NITRO-Request (POST {resource}): {type(e).__name__}")
+        return False, f"Verbindungsfehler zum NetScaler: {e}"
+    if response.ok:
+        return True, None
+    error = _extract_nitro_error(response)
+    print(f"FEHLER bei NITRO-Request (POST {resource}): {error}")
+    return False, error
+
+
+def nitro_put(nsip, token, resource, body):
+    """Generisches NITRO-PUT (set ...). -> (ok, Fehlertext)"""
+    return _put_binding(nsip, token, resource, body)
+
+
 def unbind_ssl_profile_cipher(nsip, token, profile_name, cipher_name, group=False):
     return delete_bot_profile_binding(nsip, token, "sslprofile_sslcipher_binding", profile_name,
                                       {"ciphername": cipher_name})

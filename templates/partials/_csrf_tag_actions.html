@@ -5,8 +5,8 @@
                 data-origin="{{ entry.csrf_origin_suggestion }}"
                 data-action="{{ entry.csrf_action_pattern }}"
                 onclick="handleCsrfTagRelax(this)">
-            Relaxation Rule erstellen (CSRF Form Tagging)
+            {{ t('ui.relax_create') }} (CSRF Form Tagging)
         </button>
-        <div class="bo-note">Gilt nur für diese Form-Origin-/Form-Action-URL-Kombination, nicht profilweit. Beide Felder sind bei diesem Check Pflicht.</div>
+        <div class="bo-note">{{ t('ui.csrf_note') }}</div>
     </div>
 {% endif %}
